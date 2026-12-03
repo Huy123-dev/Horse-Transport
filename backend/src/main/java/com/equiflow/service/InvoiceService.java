@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -418,9 +419,9 @@ public class InvoiceService {
         String target = StatusSupport.normalize(req.status(), STATUS_ALIASES, STATUS_HINT);
         String method = blankToNull(req.paymentMethod());
 
-        BigDecimal totalAmount = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
-        BigDecimal currentPaid = inv.getPaidAmount() != null ? inv.getPaidAmount() : BigDecimal.ZERO;
-        BigDecimal newPaidAmount = req.paidAmount() != null ? req.paidAmount() : currentPaid;
+        BigDecimal totalAmount = (inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal currentPaid = (inv.getPaidAmount() != null ? inv.getPaidAmount() : BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal newPaidAmount = (req.paidAmount() != null ? req.paidAmount() : currentPaid).setScale(2, RoundingMode.HALF_UP);
 
         if (newPaidAmount.compareTo(BigDecimal.ZERO) < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Số tiền đã thanh toán không được âm");
@@ -432,6 +433,11 @@ public class InvoiceService {
         if (PAID.equals(target)) {
             if (method == null && inv.getPaymentMethod() == null) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Cần ghi rõ phương thức thanh toán khi xác nhận đã thanh toán");
+            }
+            if (req.paidAmount() != null && req.paidAmount().setScale(2, RoundingMode.HALF_UP).compareTo(totalAmount) < 0) {
+                throw new ApiException(HttpStatus.BAD_REQUEST,
+                        "Không thể cập nhật trạng thái 'Đã thanh toán' khi số tiền thanh toán (" + req.paidAmount()
+                                + " USD) chưa đủ tổng tiền hóa đơn (" + totalAmount + " USD)");
             }
             newPaidAmount = totalAmount;
         } else if (PARTIALLY_PAID.equals(target)) {
@@ -445,6 +451,10 @@ public class InvoiceService {
                 target = PAID;
             }
         } else if (UNPAID.equals(target)) {
+            if (req.paidAmount() != null && req.paidAmount().compareTo(BigDecimal.ZERO) > 0) {
+                throw new ApiException(HttpStatus.BAD_REQUEST,
+                        "Hóa đơn chưa thanh toán không thể có số tiền đã trả lớn hơn 0");
+            }
             newPaidAmount = BigDecimal.ZERO;
         } else if (REFUNDED.equals(target)) {
             if (!TRANSITIONS.getOrDefault(oldStatus, Set.of()).contains(REFUNDED)) {
@@ -588,15 +598,17 @@ public class InvoiceService {
         } catch (Exception ignored) {
         }
 
-        BigDecimal totalAmount = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
-        BigDecimal paidAmount = inv.getPaidAmount() != null ? inv.getPaidAmount() :
-                (PAID.equals(inv.getPaymentStatus()) ? totalAmount : BigDecimal.ZERO);
+        BigDecimal totalAmount = (inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal paidAmount = (inv.getPaidAmount() != null ? inv.getPaidAmount() :
+                (PAID.equals(inv.getPaymentStatus()) ? totalAmount : BigDecimal.ZERO)).setScale(2, RoundingMode.HALF_UP);
         if (PAID.equals(inv.getPaymentStatus()) && paidAmount.compareTo(BigDecimal.ZERO) == 0) {
             paidAmount = totalAmount;
         }
         BigDecimal remainingAmount = totalAmount.subtract(paidAmount);
         if (remainingAmount.compareTo(BigDecimal.ZERO) <= 0) {
             remainingAmount = BigDecimal.ZERO;
+        } else {
+            remainingAmount = remainingAmount.setScale(2, RoundingMode.HALF_UP);
         }
 
         LocalDateTime issuedAt = inv.getIssuedAt() != null ? inv.getIssuedAt() : LocalDateTime.now(ZoneOffset.UTC);

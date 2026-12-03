@@ -56,10 +56,30 @@ public class TransportRequestService {
     private final LocationRepository locationRepository;
     private final UserRepository userRepository;
     private final NotificationRepository notificationRepository;
+    private final NotificationService notificationService;
     private final TransportRequestStallRepository stallRepository;
     private final PricingService pricingService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private BlacklistService blacklistService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TransportRequestService(TransportRequestRepository requestRepository,
+                                   HorseRepository horseRepository,
+                                   LocationRepository locationRepository,
+                                   UserRepository userRepository,
+                                   NotificationRepository notificationRepository,
+                                   TransportRequestStallRepository stallRepository,
+                                   PricingService pricingService,
+                                   NotificationService notificationService) {
+        this.requestRepository = requestRepository;
+        this.horseRepository = horseRepository;
+        this.locationRepository = locationRepository;
+        this.userRepository = userRepository;
+        this.notificationRepository = notificationRepository;
+        this.stallRepository = stallRepository;
+        this.pricingService = pricingService;
+        this.notificationService = notificationService;
+    }
 
     public TransportRequestService(TransportRequestRepository requestRepository,
                                    HorseRepository horseRepository,
@@ -68,13 +88,7 @@ public class TransportRequestService {
                                    NotificationRepository notificationRepository,
                                    TransportRequestStallRepository stallRepository,
                                    PricingService pricingService) {
-        this.requestRepository = requestRepository;
-        this.horseRepository = horseRepository;
-        this.locationRepository = locationRepository;
-        this.userRepository = userRepository;
-        this.notificationRepository = notificationRepository;
-        this.stallRepository = stallRepository;
-        this.pricingService = pricingService;
+        this(requestRepository, horseRepository, locationRepository, userRepository, notificationRepository, stallRepository, pricingService, null);
     }
 
 
@@ -92,11 +106,31 @@ public class TransportRequestService {
         if (req.scheduledArrivalDate().isBefore(req.scheduledDepartureDate())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Ngày đến phải sau hoặc cùng ngày khởi hành");
         }
-        if (!locationRepository.existsById(req.originLocationId())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Điểm đi không tồn tại");
+        Location originLocation = locationRepository.findById(req.originLocationId())
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Điểm đi không tồn tại"));
+        if (originLocation.getIsCoreCatalog() != null && !originLocation.getIsCoreCatalog()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Điểm đi không thuộc danh mục được phê duyệt");
         }
-        if (!locationRepository.existsById(req.destinationLocationId())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Điểm đến không tồn tại");
+        if ("QUARANTINE_CHECKPOINT".equalsIgnoreCase(originLocation.getType())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Điểm xuất phát phải là cơ sở nuôi giữ, huấn luyện hoặc cách ly ngựa hợp lệ, không thể là trạm kiểm dịch tại cửa khẩu.");
+        }
+        if ("SUSPENDED_TEMPORARILY".equalsIgnoreCase(originLocation.getStatus()) || "SUSPENDED_TEMPORARILY".equalsIgnoreCase(originLocation.getHorseHandlingCapability())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Cơ sở xuất phát hiện đang tạm ngừng hoạt động để nâng cấp.");
+        }
+        if ("PENDING_LOCATION_VERIFICATION".equalsIgnoreCase(originLocation.getStatus()) || "PENDING_LOCATION_VERIFICATION".equalsIgnoreCase(originLocation.getHorseHandlingCapability())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Cơ sở xuất phát đang trong quá trình xác minh địa chỉ và tọa độ, chưa thể sử dụng.");
+        }
+
+        Location destinationLocation = locationRepository.findById(req.destinationLocationId())
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Điểm đến không tồn tại"));
+        if (destinationLocation.getIsCoreCatalog() != null && !destinationLocation.getIsCoreCatalog()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Điểm đến không thuộc danh mục được phê duyệt");
+        }
+        if ("SUSPENDED_TEMPORARILY".equalsIgnoreCase(destinationLocation.getStatus()) || "SUSPENDED_TEMPORARILY".equalsIgnoreCase(destinationLocation.getHorseHandlingCapability())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Cơ sở đích đến hiện đang tạm ngừng hoạt động để nâng cấp.");
+        }
+        if ("PENDING_LOCATION_VERIFICATION".equalsIgnoreCase(destinationLocation.getStatus()) || "PENDING_LOCATION_VERIFICATION".equalsIgnoreCase(destinationLocation.getHorseHandlingCapability())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Cơ sở đích đến đang trong quá trình xác minh địa chỉ và tọa độ, chưa thể sử dụng.");
         }
 
 
@@ -128,6 +162,8 @@ public class TransportRequestService {
         saveStallConfigurations(r.getRequestId(), horseIds, req.stallConfigurations());
         pricingService.saveSelection(r.getRequestId(), customerId, true, req.pricingSelection());
 
+        notifyCustomer(r, "Yêu cầu vận chuyển đã được tiếp nhận",
+                "Yêu cầu vận chuyển #" + r.getRequestId().toString().substring(0, 8) + " của bạn đã được tiếp nhận và đang chờ thẩm định.");
         notifyManagersAndSpecialists(r, userRepository.findById(customerId).map(User::getName).orElse("Khách hàng"));
         return toResponse(r);
     }
@@ -188,6 +224,14 @@ public class TransportRequestService {
 
     @Transactional
     public TransportRequestResponse approve(UUID id, UUID managerId, String previewFingerprint, BigDecimal estimatedAmount) {
+        if (managerId != null) {
+            User manager = userRepository.findById(managerId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Tài khoản không tồn tại"));
+            if (!"LOGISTICS_MANAGER".equals(manager.getRoleId())) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ Quản lý Logistics (LOGISTICS_MANAGER) mới có quyền phê duyệt cấp 1.");
+            }
+        }
+
         if (previewFingerprint != null && !previewFingerprint.isBlank()) {
             TransportRequest req = pricingService.approveAndConfirmQuote(id, managerId, previewFingerprint);
             notifySpecialists(req);
@@ -224,9 +268,17 @@ public class TransportRequestService {
     }
 
     @Transactional
-    public TransportRequestResponse reject(UUID id, String reason) {
+    public TransportRequestResponse reject(UUID id, UUID managerId, String reason) {
+        if (managerId != null) {
+            User manager = userRepository.findById(managerId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Tài khoản không tồn tại"));
+            if (!"LOGISTICS_MANAGER".equals(manager.getRoleId())) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ Quản lý Logistics (LOGISTICS_MANAGER) mới có quyền từ chối cấp 1.");
+            }
+        }
         TransportRequest r = getPendingForUpdate(id);
         r.setStatus(REJECTED);
+        r.setApprovedBy(managerId);
         r.setRejectionReason(reason != null ? reason.trim() : null);
         r = requestRepository.saveAndFlush(r);
 
@@ -236,13 +288,29 @@ public class TransportRequestService {
     }
 
     @Transactional
+    public TransportRequestResponse reject(UUID id, String reason) {
+        return reject(id, null, reason);
+    }
+
+    @Transactional
     public TransportRequestResponse specialistApprove(UUID id, UUID specialistId) {
+        User specialist = userRepository.findById(specialistId)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Tài khoản không tồn tại"));
+        if (!"TRANSPORT_SPECIALIST".equals(specialist.getRoleId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ Chuyên viên vận tải (TRANSPORT_SPECIALIST) mới có quyền phê duyệt cấp 2.");
+        }
+
         TransportRequest r = requestRepository.findByIdForUpdate(id)
                 .orElseThrow(TransportRequestService::notFound);
         if (!MANAGER_APPROVED.equals(r.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT,
                     "Chỉ có thể phê duyệt yêu cầu đã qua cấp quản lý (trạng thái hiện tại: " + r.getStatus() + ")");
         }
+        if (r.getApprovedBy() != null && r.getApprovedBy().equals(specialistId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN,
+                    "Một tài khoản không thể phê duyệt cả hai cấp. Yêu cầu này đã được bạn phê duyệt ở cấp 1.");
+        }
+
         r.setStatus(APPROVED);
         r.setSpecialistApprovedBy(specialistId);
         r.setSpecialistApprovedAt(LocalDateTime.now(ZoneOffset.UTC));
@@ -256,6 +324,12 @@ public class TransportRequestService {
 
     @Transactional
     public TransportRequestResponse specialistReject(UUID id, UUID specialistId, String reason) {
+        User specialist = userRepository.findById(specialistId)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Tài khoản không tồn tại"));
+        if (!"TRANSPORT_SPECIALIST".equals(specialist.getRoleId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ Chuyên viên vận tải (TRANSPORT_SPECIALIST) mới có quyền từ chối cấp 2.");
+        }
+
         TransportRequest r = requestRepository.findByIdForUpdate(id)
                 .orElseThrow(TransportRequestService::notFound);
         if (!MANAGER_APPROVED.equals(r.getStatus())) {
@@ -277,7 +351,7 @@ public class TransportRequestService {
                 .map(m -> newNotification(m.getUserId(), rejectedRequestId, "Yêu cầu vận chuyển bị chuyên viên từ chối",
                         "Yêu cầu #" + rejectedRequestId.toString().substring(0, 8) + " đã bị từ chối bởi chuyên viên. Lý do: " + reasonText))
                 .toList();
-        notificationRepository.saveAll(managerNotifs);
+        saveAndPushNotifications(managerNotifs);
 
         return toResponse(r);
     }
@@ -304,7 +378,7 @@ public class TransportRequestService {
                         "Yêu cầu vận chuyển đã được hủy",
                         "Khách hàng đã hủy một yêu cầu đang chờ thẩm định."))
                 .toList();
-        notificationRepository.saveAll(managerNotifications);
+        saveAndPushNotifications(managerNotifications);
         return toResponse(r);
     }
 
@@ -323,7 +397,12 @@ public class TransportRequestService {
     }
 
     private void notifyCustomer(TransportRequest r, String title, String message) {
-        notificationRepository.save(newNotification(r.getCustomerId(), r.getRequestId(), title, message));
+        if (notificationService != null) {
+            notificationService.sendNotification(r.getCustomerId(), "REQUEST_STATUS", title, message,
+                    "transport_requests", r.getRequestId());
+        } else {
+            notificationRepository.save(newNotification(r.getCustomerId(), r.getRequestId(), title, message));
+        }
     }
 
     private void saveStallConfigurations(
@@ -374,7 +453,7 @@ public class TransportRequestService {
                 .map(u -> newNotification(u.getUserId(), r.getRequestId(), "Có yêu cầu vận chuyển mới",
                         customerName + " vừa gửi một yêu cầu vận chuyển đang chờ thẩm định."))
                 .toList();
-        notificationRepository.saveAll(list);
+        saveAndPushNotifications(list);
     }
 
     private void notifySpecialists(TransportRequest r) {
@@ -382,7 +461,7 @@ public class TransportRequestService {
                 .map(s -> newNotification(s.getUserId(), r.getRequestId(), "Có yêu cầu vận chuyển cần thẩm định hồ sơ",
                         "Yêu cầu #" + r.getRequestId().toString().substring(0, 8) + " đã qua phê duyệt cấp quản lý và đang chờ chuyên viên kiểm tra hồ sơ."))
                 .toList();
-        notificationRepository.saveAll(list);
+        saveAndPushNotifications(list);
     }
 
     private void notifyCoordinators(TransportRequest r) {
@@ -390,7 +469,15 @@ public class TransportRequestService {
                 .map(c -> newNotification(c.getUserId(), r.getRequestId(), "Đơn vận chuyển sẵn sàng lập kế hoạch",
                         "Yêu cầu #" + r.getRequestId().toString().substring(0, 8) + " đã được phê duyệt 2 cấp hoàn tất, sẵn sàng lập kế hoạch lộ trình."))
                 .toList();
-        notificationRepository.saveAll(list);
+        saveAndPushNotifications(list);
+    }
+
+    private void saveAndPushNotifications(List<Notification> list) {
+        if (notificationService != null) {
+            notificationService.sendNotifications(list);
+        } else {
+            notificationRepository.saveAll(list);
+        }
     }
 
     private static Notification newNotification(UUID recipient, UUID requestId, String title, String message) {

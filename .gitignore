@@ -1,5 +1,9 @@
-﻿
-# ===== Equideli local files and sensitive data =====
+﻿# ============================================================================
+# EQUIDELI (Horse-Transport) - .gitignore
+# Java/Gradle + React/Vite/Node + IDEs + Environment & Secrets
+# ============================================================================
+
+# ===== Environment files & secrets =====
 .env
 .env.*
 !.env.example
@@ -7,12 +11,14 @@
 **/.env.*
 !**/.env.example
 
-# Local secret configurations
+# Local secret Spring Boot configurations
 **/application-local.properties
 **/application-secret.properties
+**/application-local.yml
+**/application-secret.yml
 **/secrets/
 
-# Private keys and certificates
+# Private keys & certificates
 *.jks
 *.keystore
 *.p12
@@ -20,29 +26,75 @@
 *.pem
 *.key
 
-# Local database and backup
-/DB
-/Database/
+# ===== Java / Gradle build outputs & caches =====
+.gradle/
+**/.gradle/
+build/
+**/build/
+bin/
+**/bin/
+out/
+target/
+*.class
+*.jar
+*.war
+*.ear
+!gradle/wrapper/gradle-wrapper.jar
+!**/gradle/wrapper/gradle-wrapper.jar
+
+# ===== Node / Frontend build outputs & caches =====
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.next/
+**/.next/
+.vite/
+**/.vite/
+coverage/
+**/coverage/
+*.tsbuildinfo
+
+# ===== IDE & Editor settings =====
+.vscode/
+.idea/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+*.swp
+*.swo
+*~
+
+# ===== OS generated files =====
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ===== Local uploads, database dumps, backups & temp files =====
+uploads/
+**/uploads/
+/DB/
 *.bak
 *.bacpac
 *.mdf
 *.ldf
-
-# Temporary testing files
+*.dump
+*.tmp
+*.temp
+*.orig
+*.rej
 /backend/scratch/
 /scratch/
 
-# Build outputs and cache
-/backend/bin/
-/backend/build/
-/backend/.gradle/
-/frontend/.next/
-/frontend/node_modules/
-/frontend/dist/
-/frontend/build/
-
-# Logs
+# ===== Logs =====
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
-# Accidental local artifact
+# ===== Accidental local artifact =====
 /rcmainresourcesapplication.properties*

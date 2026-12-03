@@ -32,7 +32,11 @@ import {
   X,
   Info,
   Sparkles,
+  Route,
 } from "lucide-react";
+import { RouteMap } from "@/components/views/shared/route-map";
+import { LocationCombobox } from "@/components/ui/location-combobox";
+import { haversineKm } from "@/lib/route-geometry";
 import { formatDate, formatMoney, transportRequestStatusLabel } from "@/lib/constants";
 import {
   MAX_REQUEST_DOCUMENT_COUNT,
@@ -75,6 +79,13 @@ interface LocationOption {
   locationId: string;
   name: string;
   countryCode: string;
+  type?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  city?: string | null;
+  address?: string | null;
+  locationCode?: string | null;
+  horseHandlingCapability?: string | null;
 }
 
 interface CreatedRequest {
@@ -858,6 +869,12 @@ export function RequestCreateWizard() {
                 <p className="mt-1 text-sm text-muted-foreground">
                   Vui lòng điền đầy đủ các thông tin có dấu (*) để hệ thống lên phương án vận chuyển chính xác.
                 </p>
+                <div className="mt-2.5 rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs text-muted-foreground flex items-start gap-2">
+                  <span className="text-base shrink-0">💡</span>
+                  <span>
+                    <strong className="text-foreground">Quy tắc lập kế hoạch EQUIDELI:</strong> Điểm xuất phát (Điểm đi) là nơi ngựa thực tế đang được nuôi dưỡng, huấn luyện hoặc cách ly (CLB ngựa, Trường đua, Trung tâm huấn luyện). Hệ thống sẽ tự động tìm kiếm sân bay phù hợp gần nhất và tối ưu hóa tuyến kết hợp đường bộ và đường bay (ROAD + AIR + ROAD).
+                  </span>
+                </div>
               </div>
               {locations.length === 0 && (
                 <p
@@ -870,45 +887,56 @@ export function RequestCreateWizard() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="wizard-origin">Điểm đi *</Label>
-                  <select
+                  <LocationCombobox
                     id="wizard-origin"
                     required
+                    locations={locations}
                     value={originLocationId}
-                    onChange={(event) => {
-                      setOriginLocationId(event.target.value);
+                    onChange={(id) => {
+                      setOriginLocationId(id);
                       setStepError("");
                     }}
+                    placeholder="— Tìm hoặc chọn điểm đi —"
                     disabled={formLocked || submitting}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="">— Chọn điểm đi —</option>
-                    {locations.map((location) => (
-                      <option key={location.locationId} value={location.locationId}>
-                        {location.name} ({location.countryCode})
-                      </option>
-                    ))}
-                  </select>
+                    excludeLocationId={destinationLocationId}
+                    getDisabledReason={(loc) => {
+                      if (loc.type === "QUARANTINE_CHECKPOINT") {
+                        return "Trạm kiểm tra cửa khẩu không thể chọn làm điểm xuất phát lưu nuôi ngựa";
+                      }
+                      if (loc.status === "SUSPENDED_TEMPORARILY") {
+                        return "Cơ sở đang tạm ngừng tiếp nhận";
+                      }
+                      if (loc.status === "PENDING_LOCATION_VERIFICATION") {
+                        return "Địa điểm đang chờ xác minh tọa độ";
+                      }
+                      return undefined;
+                    }}
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="wizard-destination">Điểm đến *</Label>
-                  <select
+                  <LocationCombobox
                     id="wizard-destination"
                     required
+                    locations={locations}
                     value={destinationLocationId}
-                    onChange={(event) => {
-                      setDestinationLocationId(event.target.value);
+                    onChange={(id) => {
+                      setDestinationLocationId(id);
                       setStepError("");
                     }}
+                    placeholder="— Tìm hoặc chọn điểm đến —"
                     disabled={formLocked || submitting}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="">— Chọn điểm đến —</option>
-                    {locations.map((location) => (
-                      <option key={location.locationId} value={location.locationId}>
-                        {location.name} ({location.countryCode})
-                      </option>
-                    ))}
-                  </select>
+                    excludeLocationId={originLocationId}
+                    getDisabledReason={(loc) => {
+                      if (loc.status === "SUSPENDED_TEMPORARILY") {
+                        return "Cơ sở đang tạm ngừng tiếp nhận";
+                      }
+                      if (loc.status === "PENDING_LOCATION_VERIFICATION") {
+                        return "Địa điểm đang chờ xác minh tọa độ";
+                      }
+                      return undefined;
+                    }}
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="wizard-departure">Ngày khởi hành *</Label>
@@ -938,6 +966,13 @@ export function RequestCreateWizard() {
                       setStepError("");
                     }}
                     disabled={formLocked || submitting}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <RouteMap
+                    origin={selectedOrigin ?? null}
+                    destination={selectedDestination ?? null}
+                    candidates={locations}
                   />
                 </div>
                 <div className="space-y-2 sm:col-span-2">

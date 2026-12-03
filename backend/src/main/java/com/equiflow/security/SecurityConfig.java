@@ -46,7 +46,9 @@ public class SecurityConfig {
     .requestMatchers(
         "/swagger-ui/**",
         "/swagger-ui.html",
-        "/v3/api-docs/**"
+        "/v3/api-docs/**",
+        "/ws/tracking",
+        "/ws/tracking/**"
     ).permitAll()
 
     .requestMatchers(
@@ -129,10 +131,10 @@ public class SecurityConfig {
     .requestMatchers(HttpMethod.PATCH, "/api/transport-requests/*/approve", "/api/transport-requests/*/reject")
         .hasRole("LOGISTICS_MANAGER")
     .requestMatchers(HttpMethod.PATCH, "/api/transport-requests/*/specialist-approve", "/api/transport-requests/*/specialist-reject")
-        .hasAnyRole("TRANSPORT_SPECIALIST", "LOGISTICS_MANAGER")
-    .requestMatchers(HttpMethod.GET, "/api/pricing/catalog").hasAnyRole("CUSTOMER", "LOGISTICS_MANAGER")
+        .hasRole("TRANSPORT_SPECIALIST")
+    .requestMatchers(HttpMethod.GET, "/api/pricing/catalog").hasAnyRole("CUSTOMER", "LOGISTICS_MANAGER", "TRANSPORT_SPECIALIST")
     .requestMatchers(HttpMethod.PUT, "/api/pricing/catalog/*").hasRole("LOGISTICS_MANAGER")
-    .requestMatchers(HttpMethod.GET, "/api/pricing/stalls").hasAnyRole("CUSTOMER", "LOGISTICS_MANAGER")
+    .requestMatchers(HttpMethod.GET, "/api/pricing/stalls").hasAnyRole("CUSTOMER", "LOGISTICS_MANAGER", "TRANSPORT_SPECIALIST")
     .requestMatchers(HttpMethod.PUT, "/api/pricing/stalls").hasRole("LOGISTICS_MANAGER")
     .requestMatchers(HttpMethod.POST, "/api/pricing/quote-preview")
         .hasAnyRole("CUSTOMER", "LOGISTICS_MANAGER")
@@ -158,7 +160,30 @@ public class SecurityConfig {
         "/api/deliveries/*", "/api/transport-plans/*/delivery")
         .hasAnyRole("CUSTOMER", "LOGISTICS_MANAGER", "TRANSPORT_SPECIALIST", "FLEET_COORDINATOR",
             "DRIVER", "ESCORT", "DRIVER_ESCORT")
+    .requestMatchers(HttpMethod.GET, "/api/transport-plans/*/legs", "/api/transport-plans/*/legs/*",
+        "/api/transport-plans/*/continuity-check")
+        .hasAnyRole("CUSTOMER", "LOGISTICS_MANAGER", "TRANSPORT_SPECIALIST", "FLEET_COORDINATOR",
+            "DRIVER", "ESCORT", "DRIVER_ESCORT")
+    .requestMatchers(HttpMethod.POST, "/api/transport-plans/*/legs",
+        "/api/transport-plans/*/legs/*/calculate-route")
+        .hasRole("FLEET_COORDINATOR")
+    .requestMatchers(HttpMethod.PUT, "/api/transport-plans/*/legs/*")
+        .hasRole("FLEET_COORDINATOR")
+    .requestMatchers(HttpMethod.DELETE, "/api/transport-plans/*/legs/*")
+        .hasRole("FLEET_COORDINATOR")
+    .requestMatchers(HttpMethod.PATCH, "/api/transport-plans/*/legs/reorder")
+        .hasRole("FLEET_COORDINATOR")
+    .requestMatchers(HttpMethod.PATCH, "/api/transport-plans/*/legs/*/status")
+        .hasAnyRole("DRIVER", "ESCORT", "DRIVER_ESCORT", "FLEET_COORDINATOR")
+    .requestMatchers(HttpMethod.POST, "/api/transport-plans/*/calculate-route")
+        .hasRole("FLEET_COORDINATOR")
+    .requestMatchers(HttpMethod.POST, "/api/transport-plans/*/confirm-route")
+        .hasRole("FLEET_COORDINATOR")
+    .requestMatchers(HttpMethod.GET, "/api/transport-plans/*/suggested-stops")
+        .hasAnyRole("FLEET_COORDINATOR", "TRANSPORT_SPECIALIST")
     .requestMatchers(HttpMethod.POST, "/api/transport-plans").hasRole("FLEET_COORDINATOR")
+    .requestMatchers(HttpMethod.POST, "/api/route-places")
+        .hasAnyRole("CUSTOMER", "LOGISTICS_MANAGER", "TRANSPORT_SPECIALIST", "FLEET_COORDINATOR")
     .requestMatchers(HttpMethod.PUT, "/api/transport-plans/*").hasRole("FLEET_COORDINATOR")
     .requestMatchers(HttpMethod.PATCH, "/api/transport-plans/*/status").hasRole("FLEET_COORDINATOR")
     .requestMatchers(HttpMethod.GET, "/api/transport-plans/*/assignments")
@@ -176,15 +201,26 @@ public class SecurityConfig {
     .requestMatchers(HttpMethod.PUT, "/api/route-stops/*")
         .hasAnyRole("FLEET_COORDINATOR", "TRANSPORT_SPECIALIST")
     .requestMatchers(HttpMethod.PATCH, "/api/route-stops/*/status")
-        .hasAnyRole("DRIVER", "ESCORT", "DRIVER_ESCORT", "FLEET_COORDINATOR", "LOGISTICS_MANAGER")
+        .hasAnyRole("DRIVER", "DRIVER_ESCORT")
     .requestMatchers(HttpMethod.DELETE, "/api/route-stops/*")
         .hasAnyRole("FLEET_COORDINATOR", "TRANSPORT_SPECIALIST")
 
     .requestMatchers(HttpMethod.GET, "/api/transport-assets", "/api/transport-assets/*")
-        .hasAnyRole("LOGISTICS_MANAGER", "FLEET_COORDINATOR")
+        .hasAnyRole("LOGISTICS_MANAGER", "FLEET_COORDINATOR", "DRIVER", "ESCORT", "DRIVER_ESCORT")
     .requestMatchers(HttpMethod.POST, "/api/transport-assets").hasRole("FLEET_COORDINATOR")
     .requestMatchers(HttpMethod.PUT, "/api/transport-assets/*").hasRole("FLEET_COORDINATOR")
     .requestMatchers(HttpMethod.DELETE, "/api/transport-assets/*").hasRole("FLEET_COORDINATOR")
+
+    .requestMatchers(HttpMethod.GET, "/api/locations/*/access-points", "/api/locations/*/access-points/*")
+        .authenticated()
+    .requestMatchers(HttpMethod.POST, "/api/locations/*/access-points")
+        .hasAnyRole("FLEET_COORDINATOR", "TRANSPORT_SPECIALIST")
+    .requestMatchers(HttpMethod.PUT, "/api/locations/*/access-points/*")
+        .hasAnyRole("FLEET_COORDINATOR", "TRANSPORT_SPECIALIST")
+    .requestMatchers(HttpMethod.DELETE, "/api/locations/*/access-points/*")
+        .hasAnyRole("FLEET_COORDINATOR", "TRANSPORT_SPECIALIST")
+    .requestMatchers(HttpMethod.PATCH, "/api/locations/*/access-points/*/verify")
+        .hasAnyRole("LOGISTICS_MANAGER", "FLEET_COORDINATOR", "TRANSPORT_SPECIALIST")
     
     .requestMatchers(HttpMethod.POST, "/api/horses/*/documents").hasAnyRole(
         "CUSTOMER", "LOGISTICS_MANAGER", "TRANSPORT_SPECIALIST")
@@ -197,9 +233,10 @@ public class SecurityConfig {
     .requestMatchers(HttpMethod.DELETE, "/api/documents/*").hasAnyRole(
         "CUSTOMER", "LOGISTICS_MANAGER", "TRANSPORT_SPECIALIST")
         
-    .requestMatchers(HttpMethod.POST, "/api/tracking").hasAnyRole("DRIVER", "ESCORT", "DRIVER_ESCORT")
+    .requestMatchers(HttpMethod.POST, "/api/tracking", "/api/tracking/batch", "/api/transport-plans/*/tracking/batch")
+        .hasAnyRole("DRIVER", "ESCORT", "DRIVER_ESCORT")
     .requestMatchers(HttpMethod.GET, "/api/transport-plans/*/tracking",
-        "/api/transport-plans/*/tracking/latest")
+        "/api/transport-plans/*/tracking/latest", "/api/transport-plans/*/tracking/latest-gps")
         .hasAnyRole("CUSTOMER", "LOGISTICS_MANAGER", "TRANSPORT_SPECIALIST", "FLEET_COORDINATOR",
             "DRIVER", "ESCORT", "DRIVER_ESCORT")
 

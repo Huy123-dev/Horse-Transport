@@ -5,6 +5,7 @@ import com.equiflow.entity.PricingItemConfig;
 import com.equiflow.entity.TransportRequest;
 import com.equiflow.entity.TransportRequestPricingSelection;
 import com.equiflow.entity.TransportRequestQuote;
+import com.equiflow.entity.User;
 import com.equiflow.exception.ApiException;
 import com.equiflow.repository.PricingItemConfigRepository;
 import com.equiflow.repository.TransportRequestPricingSelectionRepository;
@@ -135,6 +136,10 @@ class PricingServiceTest {
     void approvalStoresAnImmutableUsdQuoteSnapshot() {
         UUID requestId = java.util.UUID.randomUUID();
         UUID managerId = java.util.UUID.randomUUID();
+        User manager = new User();
+        manager.setUserId(managerId);
+        manager.setRoleId("LOGISTICS_MANAGER");
+        when(userRepository.findById(managerId)).thenReturn(java.util.Optional.of(manager));
         TransportRequest request = pendingRequest(requestId);
         when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(request));
         when(selectionRepository.findByRequestId(requestId)).thenReturn(List.of(selection(requestId, "BASIC_TRANSPORT")));
@@ -163,13 +168,18 @@ class PricingServiceTest {
     @Test
     void approvalRejectsAStalePreviewBeforePersistingAQuote() {
         UUID requestId = java.util.UUID.randomUUID();
+        UUID managerId = java.util.UUID.randomUUID();
+        User manager = new User();
+        manager.setUserId(managerId);
+        manager.setRoleId("LOGISTICS_MANAGER");
+        when(userRepository.findById(managerId)).thenReturn(java.util.Optional.of(manager));
         TransportRequest request = pendingRequest(requestId);
         when(requestRepository.findByIdForUpdate(requestId)).thenReturn(java.util.Optional.of(request));
         when(selectionRepository.findByRequestId(requestId)).thenReturn(List.of(selection(requestId, "BASIC_TRANSPORT")));
         when(configRepository.findAll()).thenReturn(List.of(config("BASIC_TRANSPORT", "PER_REQUEST", "125.00")));
 
         ApiException error = assertThrows(ApiException.class,
-                () -> pricingService.approveAndConfirmQuote(requestId, java.util.UUID.randomUUID(), "stale"));
+                () -> pricingService.approveAndConfirmQuote(requestId, managerId, "stale"));
 
         assertEquals(HttpStatus.CONFLICT, error.getStatus());
         verify(quoteRepository, never()).saveAndFlush(any());

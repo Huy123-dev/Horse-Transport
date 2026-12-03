@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static com.equiflow.security.AuthUtil.isCustomer;
+import static com.equiflow.security.AuthUtil.isDriver;
 import static com.equiflow.security.AuthUtil.isDriverEscort;
 import static com.equiflow.security.AuthUtil.userId;
 
@@ -51,7 +52,7 @@ public class RouteStopController {
     public RouteStopDto.Response updateStatus(@PathVariable UUID id,
                                               @Valid @RequestBody RouteStopDto.StatusRequest req,
                                               Authentication auth) {
-        return service.updateStatus(id, req, userId(auth), isDriverEscort(auth));
+        return service.updateStatus(id, req, userId(auth), isDriver(auth));
     }
 
     @DeleteMapping("/route-stops/{id}")

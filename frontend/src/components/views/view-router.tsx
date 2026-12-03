@@ -18,6 +18,7 @@ const TransportPlanCreate = lazy(() => import("./coordinator/transport-plan-crea
 const StaffView = lazy(() => import("./manager/staff-view").then((module) => ({ default: module.StaffView })));
 const PricingCatalogView = lazy(() => import("./manager/pricing-catalog-view").then((module) => ({ default: module.PricingCatalogView })));
 const FleetView = lazy(() => import("./coordinator/fleet-view").then((module) => ({ default: module.FleetView })));
+const LocationsView = lazy(() => import("./shared/locations-view").then((module) => ({ default: module.LocationsView })));
 const NotificationsView = lazy(() => import("./shared/notifications-view").then((module) => ({ default: module.NotificationsView })));
 const InvoiceList = lazy(() => import("./shared/invoice-list").then((module) => ({ default: module.InvoiceList })));
 const InvoiceDetail = lazy(() => import("./shared/invoice-detail").then((module) => ({ default: module.InvoiceDetail })));
@@ -117,6 +118,11 @@ function RoutedView() {
   }
 
   if (view === "fleet") return role === "FLEET_COORDINATOR" ? <FleetView /> : <BackendUnavailableView title="Đội xe & phương tiện" endpoint="/api/transport-assets" description="Chỉ điều phối viên đội xe được quản lý phương tiện." />;
+  if (view === "locations") {
+    return ["FLEET_COORDINATOR", "TRANSPORT_SPECIALIST"].includes(role)
+      ? <LocationsView />
+      : <BackendUnavailableView title="Địa điểm & Cổng tiếp cận" endpoint="/api/locations" description="Chỉ điều phối viên và chuyên viên thẩm định mới được quản lý điểm tiếp cận." />;
+  }
 
   if (view === "invoices") return ["CUSTOMER", "LOGISTICS_MANAGER"].includes(role) ? <InvoiceList /> : <BackendUnavailableView title="Hóa đơn" endpoint="/api/invoices" description="Backend chỉ cấp quyền hóa đơn cho khách hàng và Logistics Manager." />;
   if (view === "invoice-detail") return ["CUSTOMER", "LOGISTICS_MANAGER"].includes(role) ? <InvoiceDetail /> : <BackendUnavailableView title="Chi tiết hóa đơn" endpoint="/api/invoices/{id}" description="Backend chỉ cấp quyền hóa đơn cho khách hàng và Logistics Manager." />;

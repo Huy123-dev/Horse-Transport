@@ -201,6 +201,65 @@ class InvoiceServiceTest {
     }
 
     @Test
+    void updatePaymentStatus_throwsBadRequest_whenStatusPaidButPaidAmountLessThanTotal() {
+        Invoice inv = new Invoice();
+        inv.setInvoiceId(invoiceId);
+        inv.setRequestId(requestId);
+        inv.setAmount(new BigDecimal("1500.00"));
+        inv.setPaymentStatus(InvoiceService.UNPAID);
+        inv.setPaymentMethod("BANK_TRANSFER");
+
+        when(repository.findById(invoiceId)).thenReturn(Optional.of(inv));
+
+        InvoiceDto.PaymentStatusRequest req = new InvoiceDto.PaymentStatusRequest(
+                "PAID", "BANK_TRANSFER", new BigDecimal("500.00"), null, "Cố tình đặt PAID khi chưa đủ tiền"
+        );
+
+        ApiException ex = assertThrows(ApiException.class, () -> invoiceService.updatePaymentStatus(invoiceId, req));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertTrue(ex.getMessage().contains("chưa đủ"));
+    }
+
+    @Test
+    void updatePaymentStatus_throwsBadRequest_whenStatusUnpaidButPaidAmountGreaterThanZero() {
+        Invoice inv = new Invoice();
+        inv.setInvoiceId(invoiceId);
+        inv.setRequestId(requestId);
+        inv.setAmount(new BigDecimal("1500.00"));
+        inv.setPaymentStatus(InvoiceService.PARTIALLY_PAID);
+        inv.setPaidAmount(new BigDecimal("500.00"));
+
+        when(repository.findById(invoiceId)).thenReturn(Optional.of(inv));
+
+        InvoiceDto.PaymentStatusRequest req = new InvoiceDto.PaymentStatusRequest(
+                "UNPAID", "BANK_TRANSFER", new BigDecimal("200.00"), null, "Sai logic"
+        );
+
+        ApiException ex = assertThrows(ApiException.class, () -> invoiceService.updatePaymentStatus(invoiceId, req));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertTrue(ex.getMessage().contains("chưa thanh toán"));
+    }
+
+    @Test
+    void updatePaymentStatus_throwsBadRequest_whenPartiallyPaidWithZeroAmount() {
+        Invoice inv = new Invoice();
+        inv.setInvoiceId(invoiceId);
+        inv.setRequestId(requestId);
+        inv.setAmount(new BigDecimal("1500.00"));
+        inv.setPaymentStatus(InvoiceService.UNPAID);
+
+        when(repository.findById(invoiceId)).thenReturn(Optional.of(inv));
+
+        InvoiceDto.PaymentStatusRequest req = new InvoiceDto.PaymentStatusRequest(
+                "PARTIALLY_PAID", "BANK_TRANSFER", BigDecimal.ZERO, null, "Không có tiền"
+        );
+
+        ApiException ex = assertThrows(ApiException.class, () -> invoiceService.updatePaymentStatus(invoiceId, req));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertTrue(ex.getMessage().contains("phải lớn hơn 0"));
+    }
+
+    @Test
     void updatePaymentStatus_throwsConflict_onInvalidTransition() {
         Invoice inv = new Invoice();
         inv.setInvoiceId(invoiceId);

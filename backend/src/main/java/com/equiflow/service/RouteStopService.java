@@ -54,6 +54,12 @@ public class RouteStopService {
     public RouteStopDto.Response create(UUID planId, RouteStopDto.Request req) {
         TransportPlan plan = planOrThrow(planId);
         assertEditable(plan);
+        if (req.locationId() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng chọn địa điểm từ danh mục hệ thống");
+        }
+        if (stopRepository.existsByPlanIdAndLocationId(planId, req.locationId())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Địa điểm này đã có trong danh sách điểm dừng của kế hoạch");
+        }
         int seq = req.sequenceNo() != null ? req.sequenceNo() : stopRepository.maxSequenceNo(planId) + 1;
         if (stopRepository.existsByPlanIdAndSequenceNo(planId, seq)) {
             throw new ApiException(HttpStatus.CONFLICT, "Thứ tự điểm dừng " + seq + " đã tồn tại trong kế hoạch");
@@ -100,19 +106,25 @@ public class RouteStopService {
             }
             s.setSequenceNo(req.sequenceNo());
         }
+        if (req.locationId() != null && !req.locationId().equals(s.getLocationId())) {
+            if (stopRepository.existsByPlanIdAndLocationIdAndStopIdNot(s.getPlanId(), req.locationId(), id)) {
+                throw new ApiException(HttpStatus.CONFLICT, "Địa điểm này đã có trong danh sách điểm dừng của kế hoạch");
+            }
+        }
         apply(s, req);
         return toResponse(stopRepository.save(s));
     }
 
-    /** Cập nhật trạng thái mốc hành trình dành cho Tài xế / Điều phối viên (chặn vượt mốc). */
+    /** Cập nhật trạng thái mốc hành trình dành cho Tài xế (chặn vượt mốc, chỉ driver được phân công). */
     @Transactional
     public RouteStopDto.Response updateStatus(UUID id, RouteStopDto.StatusRequest req, UUID currentUserId,
-                                              boolean driverEscort) {
+                                              boolean isDriver) {
         RouteStop s = getOrThrow(id);
         TransportPlan plan = planOrThrow(s.getPlanId());
-        if (driverEscort) {
-            crewAccess.assertAssigned(plan.getPlanId(), currentUserId);
+        if (!isDriver) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ tài xế được phân công mới có quyền xác nhận mốc hành trình");
         }
+        crewAccess.assertAssigned(plan.getPlanId(), currentUserId);
         if (!Set.of(TransportPlanService.READY, TransportPlanService.IN_PROGRESS).contains(plan.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT,
                     "Chỉ có thể cập nhật mốc khi kế hoạch ở trạng thái sẵn sàng hoặc đang thực hiện (hiện tại: "
@@ -170,19 +182,28 @@ public class RouteStopService {
     }
 
     private void apply(RouteStop s, RouteStopDto.Request req) {
-        String type = req.stopType().trim().toUpperCase(Locale.ROOT);
-        if (!TYPES.contains(type)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST,
-                    "Loại điểm dừng không hợp lệ (chấp nhận: ORIGIN, TRANSIT, CUSTOMS, QUARANTINE, REST, REFUEL, DESTINATION)");
-        }
+        String type = req.stopType() != null ? req.stopType().trim().toUpperCase(Locale.ROOT) : "";
         String name = blankToNull(req.stopName());
         if (req.locationId() != null) {
             Location l = locationRepository.findById(req.locationId())
                     .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Địa điểm không tồn tại"));
+            if (l.getIsCoreCatalog() != null && !l.getIsCoreCatalog()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Địa điểm được chọn không thuộc danh mục được phê duyệt");
+            }
+            if (l.getLatitude() == null || l.getLongitude() == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Địa điểm được chọn chưa có tọa độ hợp lệ");
+            }
             if (name == null) name = l.getName();
+            if (type.isBlank()) {
+                type = deriveStopType(l);
+            }
+        }
+        if (!TYPES.contains(type)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "Loại điểm dừng không hợp lệ (chấp nhận: ORIGIN, TRANSIT, CUSTOMS, QUARANTINE, REST, REFUEL, DESTINATION)");
         }
         if (name == null) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng nhập tên điểm dừng hoặc chọn địa điểm");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Vui lòng chọn địa điểm từ danh mục hệ thống");
         }
         checkOrder(req.plannedArrivalTime(), req.plannedDepartureTime(), "dự kiến");
         checkOrder(
@@ -198,6 +219,18 @@ public class RouteStopService {
         s.setActualArrivalTime(toUtcLocalDateTime(req.actualArrivalTime()));
         s.setActualDepartureTime(toUtcLocalDateTime(req.actualDepartureTime()));
         s.setNotes(blankToNull(req.notes()));
+    }
+
+    private static String deriveStopType(Location l) {
+        if (l == null) return "TRANSIT";
+        String role = l.getRouteRole() != null ? l.getRouteRole().toUpperCase(Locale.ROOT) : "";
+        String locType = l.getType() != null ? l.getType().toUpperCase(Locale.ROOT) : "";
+        if ("ORIGIN".equals(role)) return "ORIGIN";
+        if ("DESTINATION".equals(role) || locType.contains("RACECOURSE")) return "DESTINATION";
+        if ("QUARANTINE".equals(role) || locType.contains("QUARANTINE")) return "QUARANTINE";
+        if ("REST_STOP".equals(role) || "REST".equals(role) || locType.contains("REST") || locType.contains("STABLE")) return "REST";
+        if ("CUSTOMS".equals(role) || locType.contains("CUSTOMS") || locType.contains("BORDER")) return "CUSTOMS";
+        return "TRANSIT";
     }
 
     private static void checkOrder(LocalDateTime arrival, LocalDateTime departure, String label) {

@@ -17,5 +17,32 @@ public record LocationRequest(
         @Min(value = 0, message = "Sức chứa không được âm") Integer capacity,
         String contactInfo,
         @NotBlank(message = "Vui lòng nhập mã quốc gia")
-        @Pattern(regexp = "^[A-Za-z]{3}$", message = "Mã quốc gia gồm 3 chữ cái (ví dụ: VNM, JPN)") String countryCode
-) {}
+        @Pattern(regexp = "^[A-Za-z]{3}$", message = "Mã quốc gia gồm 3 chữ cái (ví dụ: VNM, JPN)") String countryCode,
+        String locationCode,
+        String nameEn,
+        String country,
+        String city,
+        String address,
+        String description,
+        String usagePurpose,
+        String routeRole,
+        String allowedOperations,
+        String horseHandlingCapability,
+        String quarantineRequirements,
+        String status,
+        Boolean isDemo,
+        String referenceSource
+) {
+    public LocationRequest(
+            String name,
+            String type,
+            BigDecimal latitude,
+            BigDecimal longitude,
+            Integer capacity,
+            String contactInfo,
+            String countryCode
+    ) {
+        this(name, type, latitude, longitude, capacity, contactInfo, countryCode,
+                null, null, null, null, null, null, null, null, null, null, null, "ACTIVE", false, null);
+    }
+}

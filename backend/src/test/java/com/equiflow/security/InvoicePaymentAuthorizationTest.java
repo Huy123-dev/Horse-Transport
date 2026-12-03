@@ -15,10 +15,13 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -68,6 +71,67 @@ class InvoicePaymentAuthorizationTest {
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(invoiceService);
+    }
+
+    @Test
+    void transportSpecialistCannotConfirmPayment() throws Exception {
+        mockMvc.perform(put("/api/invoices/{id}/pay", UUID.randomUUID())
+                        .with(user("specialist").roles("TRANSPORT_SPECIALIST"))
+                        .contentType("application/json")
+                        .content("{\"paymentMethod\":\"Tiền mặt\"}"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(invoiceService);
+    }
+
+    @Test
+    void fleetCoordinatorCannotConfirmPayment() throws Exception {
+        mockMvc.perform(put("/api/invoices/{id}/pay", UUID.randomUUID())
+                        .with(user("coordinator").roles("FLEET_COORDINATOR"))
+                        .contentType("application/json")
+                        .content("{\"paymentMethod\":\"Tiền mặt\"}"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(invoiceService);
+    }
+
+    @Test
+    void driverCannotConfirmPayment() throws Exception {
+        mockMvc.perform(put("/api/invoices/{id}/pay", UUID.randomUUID())
+                        .with(user("driver").roles("DRIVER"))
+                        .contentType("application/json")
+                        .content("{\"paymentMethod\":\"Tiền mặt\"}"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(invoiceService);
+    }
+
+    @Test
+    void customerCannotUpdatePaymentStatus() throws Exception {
+        mockMvc.perform(patch("/api/invoices/{id}/payment-status", UUID.randomUUID())
+                        .with(user("customer").roles("CUSTOMER"))
+                        .contentType("application/json")
+                        .content("{\"status\":\"PAID\",\"paidAmount\":1500}"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(invoiceService);
+    }
+
+    @Test
+    void logisticsManagerCanUpdatePaymentStatus() throws Exception {
+        UUID invoiceId = UUID.randomUUID();
+        InvoiceDto.PaymentStatusRequest req = new InvoiceDto.PaymentStatusRequest("PARTIALLY_PAID", "Chuyển khoản", new BigDecimal("1000.00"), null, "Đợt 1");
+        InvoiceDto.Response response = new InvoiceDto.Response(
+                invoiceId, UUID.randomUUID(), new BigDecimal("2500.00"), "USD", null,
+                "PARTIALLY_PAID", "Chuyển khoản", LocalDateTime.now(), null, UUID.randomUUID(), "Test Customer");
+        when(invoiceService.updatePaymentStatus(eq(invoiceId), any(InvoiceDto.PaymentStatusRequest.class)))
+                .thenReturn(response);
+
+        mockMvc.perform(patch("/api/invoices/{id}/payment-status", invoiceId)
+                        .with(user("manager").roles("LOGISTICS_MANAGER"))
+                        .contentType("application/json")
+                        .content("{\"status\":\"PARTIALLY_PAID\",\"paymentMethod\":\"Chuyển khoản\",\"paidAmount\":1000.00,\"notes\":\"Đợt 1\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test

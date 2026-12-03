@@ -9,6 +9,7 @@ import com.equiflow.entity.TransportRequestPricingSelection;
 import com.equiflow.entity.TransportRequestQuote;
 import com.equiflow.entity.TransportRequestQuoteLine;
 import com.equiflow.entity.TransportRequestStall;
+import com.equiflow.entity.User;
 import com.equiflow.exception.ApiException;
 import com.equiflow.repository.PricingItemConfigRepository;
 import com.equiflow.repository.TransportRequestPricingSelectionRepository;
@@ -214,6 +215,14 @@ public class PricingService {
 
     @Transactional
     public TransportRequest approveAndConfirmQuote(UUID requestId, UUID managerId, String previewFingerprint) {
+        if (managerId != null) {
+            User manager = userRepository.findById(managerId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Tài khoản không tồn tại"));
+            if (!"LOGISTICS_MANAGER".equals(manager.getRoleId())) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ Quản lý Logistics (LOGISTICS_MANAGER) mới có quyền phê duyệt cấp 1 và chốt báo giá.");
+            }
+        }
+
         TransportRequest request = requestRepository.findByIdForUpdate(requestId)
                 .orElseThrow(PricingService::notFound);
         if (!PENDING.equals(request.getStatus())) {

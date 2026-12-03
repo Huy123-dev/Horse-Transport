@@ -18,6 +18,7 @@ import {
   PackageCheck, UserCheck, ShieldCheck, Clock, Flag, Navigation,
 } from "lucide-react";
 import { formatDateTime, planCode, STOP_TYPES, transportPlanStatusLabel } from "@/lib/constants";
+import { LocationCombobox } from "@/components/ui/location-combobox";
 
 export function PlanDetail() {
   const { params, navigate, user } = useAppStore();
@@ -61,9 +62,9 @@ export function PlanDetail() {
     (async () => {
       try {
         const [l, a, u] = await Promise.all([apiGet("/locations"), apiGet("/assets"), apiGet("/users").catch(() => ({ users: [] }))]);
-        setLocations(l.locations);
-        setAssets(a.assets);
-        setUsers(u.users);
+        setLocations(Array.isArray(l) ? l : (l as any)?.locations || []);
+        setAssets(Array.isArray(a) ? a : (a as any)?.assets || []);
+        setUsers(Array.isArray(u) ? u : (u as any)?.users || []);
       } catch (error) {
         toast({
           title: "Không thể tải dữ liệu lập kế hoạch",
@@ -93,12 +94,25 @@ export function PlanDetail() {
   }, [activeTab, loadReadiness]);
 
   const handleAddStop = async () => {
-    if (!stopForm.stopName || !stopForm.stopType) { toast({ title: "Thiếu thông tin", variant: "destructive" }); return; }
+    if (!stopForm.locationId) { toast({ title: "Chưa chọn địa điểm", description: "Vui lòng chọn địa điểm từ danh mục hệ thống.", variant: "destructive" }); return; }
+    const loc = locations.find((l) => l.locationId === stopForm.locationId);
+    if (!loc) return;
+    if (plan.stops?.some((s: any) => s.locationId === loc.locationId)) {
+      toast({ title: "Điểm dừng trùng lặp", description: "Địa điểm này đã có trong danh sách điểm dừng.", variant: "destructive" });
+      return;
+    }
     setActionLoading(true);
     try {
       const seq = (plan.stops?.length || 0) + 1;
-      await apiPost(`/trips/${params.id}/stops`, { ...stopForm, sequenceNo: seq, plannedArrivalTime: stopForm.plannedArrivalTime || null, plannedDepartureTime: stopForm.plannedDepartureTime || null });
-      toast({ title: "Đã thêm chặng" });
+      await apiPost(`/trips/${params.id}/stops`, {
+        locationId: loc.locationId,
+        stopName: loc.name,
+        stopType: stopForm.stopType || "TRANSIT",
+        sequenceNo: seq,
+        plannedArrivalTime: null,
+        plannedDepartureTime: null
+      });
+      toast({ title: "Đã thêm điểm dừng từ danh mục" });
       setStopForm({ locationId: "", stopName: "", stopType: "TRANSIT", plannedArrivalTime: "", plannedDepartureTime: "" });
       load();
     } catch (e: any) { toast({ title: "Lỗi", description: e.message, variant: "destructive" }); }
@@ -183,18 +197,27 @@ export function PlanDetail() {
 
           {canPlan && (
             <Card>
-              <CardHeader><CardTitle className="text-base flex items-center gap-2"><Plus className="h-4 w-4" /> Thêm chặng</CardTitle></CardHeader>
+              <CardHeader><CardTitle className="text-base flex items-center gap-2"><Plus className="h-4 w-4" /> Thêm điểm dừng</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2"><Label>Địa điểm</Label><select value={stopForm.locationId} onChange={(e) => setStopForm({ ...stopForm, locationId: e.target.value, stopName: locations.find((l) => l.locationId === e.target.value)?.name || stopForm.stopName })} className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">— Tùy chọn —</option>{locations.map((l) => <option key={l.locationId} value={l.locationId}>{l.name}</option>)}</select></div>
-                  <div className="space-y-2"><Label>Loại chặng</Label><select value={stopForm.stopType} onChange={(e) => setStopForm({ ...stopForm, stopType: e.target.value })} className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm">{Object.entries(STOP_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+                <div className="space-y-2">
+                  <Label>Chọn địa điểm từ danh mục hệ thống</Label>
+                  <LocationCombobox
+                    locations={locations}
+                    value={stopForm.locationId}
+                    onChange={(locId, loc) => {
+                      setStopForm({
+                        ...stopForm,
+                        locationId: locId,
+                        stopName: loc?.name || "",
+                        stopType: loc?.type?.includes("QUARANTINE") ? "QUARANTINE" : loc?.type?.includes("REST") ? "REST" : "TRANSIT"
+                      });
+                    }}
+                    placeholder="— Tìm hoặc chọn địa điểm —"
+                    disabledLocationIds={plan.stops?.map((s: any) => s.locationId).filter(Boolean) || []}
+                    getDisabledReason={(l) => plan.stops?.some((s: any) => s.locationId === l.locationId) ? "Đã có trong tuyến" : undefined}
+                  />
                 </div>
-                <div className="space-y-2"><Label>Tên chặng</Label><Input value={stopForm.stopName} onChange={(e) => setStopForm({ ...stopForm, stopName: e.target.value })} placeholder="VD: Trạm kiểm dịch Tokyo" /></div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2"><Label>Dự kiến đến</Label><Input type="datetime-local" value={stopForm.plannedArrivalTime} onChange={(e) => setStopForm({ ...stopForm, plannedArrivalTime: e.target.value })} /></div>
-                  <div className="space-y-2"><Label>Dự kiến đi</Label><Input type="datetime-local" value={stopForm.plannedDepartureTime} onChange={(e) => setStopForm({ ...stopForm, plannedDepartureTime: e.target.value })} /></div>
-                </div>
-                <Button onClick={handleAddStop} disabled={actionLoading} className="gap-2"><Plus className="h-4 w-4" /> Thêm chặng</Button>
+                <Button onClick={handleAddStop} disabled={actionLoading || !stopForm.locationId} className="gap-2"><Plus className="h-4 w-4" /> Thêm điểm dừng</Button>
               </CardContent>
             </Card>
           )}

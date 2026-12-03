@@ -8,6 +8,8 @@ import { StatusBadge } from "@/components/app/status-badge";
 import { ErrorState, LoadingState, EmptyState } from "@/components/app/empty-state";
 import { BackendUnavailableView } from "@/components/views/shared/backend-unavailable-view";
 import { JourneyTimeline } from "@/components/views/shared/journey-timeline";
+import { SharedJourneyMapView } from "@/components/views/shared/shared-journey-map-view";
+import { canViewMap } from "@/lib/permissions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +18,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ArrowLeft, ClipboardCheck, HeartPulse, MapPin, PackageCheck, Plus, Route, ShieldAlert, Trash2, Truck, HeartHandshake, Pencil, AlertCircle } from "lucide-react";
 import { assetStatusLabel, formatDateTime, formatRouteDetails, incidentStatusLabel, planCode, requestCode, STOP_TYPES, transportPlanStatusLabel } from "@/lib/constants";
 import { useToast } from "@/hooks/use-toast";
+import { LocationCombobox } from "@/components/ui/location-combobox";
+import { AutoRoutePlanningCard } from "@/components/views/coordinator/auto-route-planning-card";
 
 interface TransportPlan {
   planId: string;
@@ -30,7 +34,9 @@ interface TransportPlan {
 interface RouteStop {
   stopId: string;
   sequenceNo: number;
+  locationId?: string | null;
   locationName: string | null;
+  countryCode?: string | null;
   stopName: string | null;
   stopType: string;
   plannedArrivalTime: string | null;
@@ -377,9 +383,26 @@ export function TransportPlanDetail() {
         <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Dự kiến đến</p><p className="mt-1 text-sm font-medium">{formatDateTime(plan.arrivalTime)}</p><p className="mt-1 text-xs text-muted-foreground">Điều phối: {plan.coordinatorName || "Chưa phân công"}</p></CardContent></Card>
       </div>
 
-      {["CUSTOMER", "LOGISTICS_MANAGER"].includes(user?.roleId ?? "") && (
-        <JourneyTimeline planId={plan.planId} />
+      {canManageStops && (
+        <AutoRoutePlanningCard
+          planId={plan.planId}
+          catalogLocations={locations as any}
+          onApplied={load}
+          canEdit={true}
+        />
       )}
+
+      {canViewMap(user?.roleId, user?.staffType) ? (
+        <SharedJourneyMapView
+          planId={plan.planId}
+          planStatus={plan.status}
+          isTripActive={["ready", "in_progress"].includes(plan.status.toLowerCase())}
+          canConfirmArrival={false}
+          initialStops={stops as any}
+        />
+      ) : ["CUSTOMER", "LOGISTICS_MANAGER"].includes(user?.roleId ?? "") ? (
+        <JourneyTimeline planId={plan.planId} />
+      ) : null}
 
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2 text-base"><MapPin className="h-4 w-4" /> Điểm dừng</CardTitle></CardHeader>
@@ -401,27 +424,19 @@ export function TransportPlanDetail() {
             <form onSubmit={handleCreateRouteStop} className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
                 <label htmlFor="route-stop-location" className="text-sm font-medium">Chọn địa điểm từ danh mục có sẵn</label>
-                <select
+                <LocationCombobox
                   id="route-stop-location"
+                  locations={locations as any}
                   value={routeStopForm.locationId}
-                  onChange={(event) => {
-                    const locId = event.target.value;
-                    const loc = locations.find((l) => l.locationId === locId);
+                  onChange={(locId, loc) => {
                     setRouteStopForm((f) => ({
                       ...f,
                       locationId: locId,
                       stopName: loc ? loc.name : f.stopName,
                     }));
                   }}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value="">-- Chọn địa điểm từ danh mục hệ thống (hoặc nhập tên thủ công bên dưới) --</option>
-                  {locations.map((loc) => (
-                    <option key={loc.locationId} value={loc.locationId}>
-                      {loc.name} {loc.countryCode ? `(${loc.countryCode})` : ""}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="-- Chọn hoặc tìm kiếm địa điểm từ danh mục cốt lõi --"
+                />
               </div>
               <div className="space-y-2">
                 <label htmlFor="route-stop-name" className="text-sm font-medium">Tên điểm dừng</label>

@@ -65,6 +65,26 @@ public class TransportPlanService {
     private final UserRepository userRepository;
     private final RequestAccessService access;
     private final CrewAssignmentAccessService crewAccess;
+    private final TrackingEventPublisher eventPublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TransportPlanService(TransportPlanRepository planRepository,
+                                TransportAssignmentRepository assignmentRepository,
+                                InspectionRepository inspectionRepository,
+                                HorseRepository horseRepository,
+                                UserRepository userRepository,
+                                RequestAccessService access,
+                                CrewAssignmentAccessService crewAccess,
+                                TrackingEventPublisher eventPublisher) {
+        this.planRepository = planRepository;
+        this.assignmentRepository = assignmentRepository;
+        this.inspectionRepository = inspectionRepository;
+        this.horseRepository = horseRepository;
+        this.userRepository = userRepository;
+        this.access = access;
+        this.crewAccess = crewAccess;
+        this.eventPublisher = eventPublisher;
+    }
 
     public TransportPlanService(TransportPlanRepository planRepository,
                                 TransportAssignmentRepository assignmentRepository,
@@ -73,13 +93,7 @@ public class TransportPlanService {
                                 UserRepository userRepository,
                                 RequestAccessService access,
                                 CrewAssignmentAccessService crewAccess) {
-        this.planRepository = planRepository;
-        this.assignmentRepository = assignmentRepository;
-        this.inspectionRepository = inspectionRepository;
-        this.horseRepository = horseRepository;
-        this.userRepository = userRepository;
-        this.access = access;
-        this.crewAccess = crewAccess;
+        this(planRepository, assignmentRepository, inspectionRepository, horseRepository, userRepository, access, crewAccess, null);
     }
 
 
@@ -99,6 +113,11 @@ public class TransportPlanService {
         p.setCoordinatorId(resolveCoordinator(req.coordinatorId(), currentUserId));
         p = planRepository.saveAndFlush(p);
         notifyCustomer(p, "Đã lập kế hoạch vận chuyển", "Yêu cầu của bạn đã có kế hoạch vận chuyển đang được lập.");
+        if (p.getCoordinatorId() != null) {
+            access.notify(p.getCoordinatorId(), "PLAN_UPDATE", "Phân công điều phối kế hoạch vận chuyển",
+                    "Bạn được chỉ định điều phối kế hoạch vận chuyển " + formatPlanCode(p.getPlanId()) + ".",
+                    "transport_plans", p.getPlanId());
+        }
         return toResponse(p);
     }
 
@@ -216,9 +235,27 @@ public class TransportPlanService {
                 && inspectionRepository.existsByRequestIdAndStatusNot(p.getRequestId(), InspectionService.APPROVED)) {
             throw new ApiException(HttpStatus.CONFLICT, "Tất cả hồ sơ kiểm tra phải được phê duyệt trước khi khởi hành");
         }
+        String prevStatus = p.getStatus();
         p.setStatus(target);
         p = planRepository.saveAndFlush(p);
-        notifyCustomer(p, "Cập nhật kế hoạch vận chuyển", "Kế hoạch vận chuyển của bạn chuyển sang: " + target);
+
+        String planCode = formatPlanCode(p.getPlanId());
+        if (IN_PROGRESS.equals(target)) {
+            notifyCustomer(p, "Chuyến vận chuyển đã khởi hành", "Chuyến vận chuyển " + planCode + " của bạn đã bắt đầu hành trình.");
+            notifyManagersAndCoordinator(p, "Chuyến vận chuyển bắt đầu khởi hành", "Kế hoạch " + planCode + " đã chuyển sang trạng thái đang thực hiện.");
+        } else if (READY.equals(target)) {
+            notifyCustomer(p, "Kế hoạch vận chuyển sẵn sàng", "Kế hoạch " + planCode + " đã hoàn tất chuẩn bị và sẵn sàng khởi hành.");
+            if (p.getCoordinatorId() != null) {
+                access.notify(p.getCoordinatorId(), "PLAN_UPDATE", "Kế hoạch vận chuyển sẵn sàng",
+                        "Kế hoạch " + planCode + " đã sẵn sàng khởi hành.", "transport_plans", p.getPlanId());
+            }
+        } else {
+            notifyCustomer(p, "Cập nhật kế hoạch vận chuyển", "Kế hoạch vận chuyển của bạn chuyển sang: " + target);
+        }
+
+        if (eventPublisher != null) {
+            eventPublisher.publishStatusEvent(p.getPlanId(), null, target, prevStatus, "Kế hoạch chuyển sang trạng thái: " + target);
+        }
         return toResponse(p);
     }
 
@@ -263,6 +300,19 @@ public class TransportPlanService {
     private void notifyCustomer(TransportPlan p, String title, String message) {
         UUID customerId = access.getOrThrow(p.getRequestId()).getCustomerId();
         access.notify(customerId, "PLAN_UPDATE", title, message, "transport_plans", p.getPlanId());
+    }
+
+    private void notifyManagersAndCoordinator(TransportPlan p, String title, String message) {
+        userRepository.findByRoleId("LOGISTICS_MANAGER").forEach(m -> {
+            access.notify(m.getUserId(), "PLAN_UPDATE", title, message, "transport_plans", p.getPlanId());
+        });
+        if (p.getCoordinatorId() != null) {
+            access.notify(p.getCoordinatorId(), "PLAN_UPDATE", title, message, "transport_plans", p.getPlanId());
+        }
+    }
+
+    private static String formatPlanCode(UUID id) {
+        return "#" + id.toString().substring(0, 8);
     }
 
     private TransportPlanDto.Response toResponse(TransportPlan p) {

@@ -14,8 +14,20 @@ public interface TrackingLogRepository extends JpaRepository<TrackingLog, UUID> 
     /** Lịch sử hành trình theo thứ tự thời gian (cũ -> mới). */
     List<TrackingLog> findByPlanIdOrderByReportedAtAsc(UUID planId);
 
+    /** Lịch sử hành trình của một chặng cụ thể. */
+    List<TrackingLog> findByPlanIdAndLegIdOrderByReportedAtAsc(UUID planId, UUID legId);
+
     /** Bản ghi mới nhất của chuyến. */
     Optional<TrackingLog> findFirstByPlanIdOrderByReportedAtDesc(UUID planId);
+
+    /** Bản ghi GPS hoặc Thủ công mới nhất của chuyến. */
+    Optional<TrackingLog> findFirstByPlanIdAndSourceOrderByReportedAtDesc(UUID planId, String source);
+
+    /** Kiểm tra sự tồn tại của sự kiện qua clientEventId (chống trùng lặp). */
+    boolean existsByClientEventId(String clientEventId);
+
+    /** Tìm bản ghi qua clientEventId để xử lý idempotent sync. */
+    Optional<TrackingLog> findByClientEventId(String clientEventId);
 
     /** Số phân công của người dùng (tài xế hoặc người đi kèm) trong kế hoạch; 0 = không thuộc chuyến này. */
     @Query("""

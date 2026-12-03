@@ -75,8 +75,9 @@ public class TransportRequestController {
     /** Manager từ chối (bắt buộc có lý do) */
     @PatchMapping("/{id}/reject")
     public TransportRequestResponse reject(@PathVariable UUID id,
-                                           @Valid @RequestBody TransportRequestRejectRequest req) {
-        return service.reject(id, req.reason());
+                                           @Valid @RequestBody TransportRequestRejectRequest req,
+                                           Authentication auth) {
+        return service.reject(id, userId(auth), req.reason());
     }
 
     /** Transport Specialist phê duyệt cấp 2 */

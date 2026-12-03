@@ -23,8 +23,12 @@ public class LocationController {
     }
 
     @GetMapping
-    public List<LocationResponse> getAll() {
-        return locationService.findAll();
+    public List<LocationResponse> getAll(
+            @RequestParam(required = false) String countryCode,
+            @RequestParam(required = false) String type,
+            @RequestParam(required = false) String q
+    ) {
+        return locationService.findAll(countryCode, type, q);
     }
 
     @GetMapping("/{id}")

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { ApiError, apiDownloadFile, apiGet, apiPatch, apiPostFormData, apiPut } from "@/lib/api-client";
 import { useAppStore } from "@/store/app-store";
 import { useToast } from "@/hooks/use-toast";
@@ -8,7 +8,8 @@ import { PageHeader } from "@/components/app/page-header";
 import { HorseImage } from "@/components/app/horse-image";
 import { InvoiceDisplay } from "@/components/views/shared/invoice-display";
 import { JourneyTimeline } from "@/components/views/shared/journey-timeline";
-import { RouteHistoryMap } from "@/components/views/shared/route-history-map";
+import { RouteMap, type MapLocation, type MapLeg, type MapPlanStop } from "@/components/views/shared/route-map";
+import { SharedJourneyMapView } from "@/components/views/shared/shared-journey-map-view";
 import { CompensationClaimsPanel } from "@/components/views/shared/compensation-claims-panel";
 import { ServiceFeedbackPanel } from "@/components/views/customer/service-feedback-panel";
 import { StatusBadge } from "@/components/app/status-badge";
@@ -30,6 +31,7 @@ import {
 } from "lucide-react";
 import { formatDate, formatDateTime, formatMoney, inspectionStatusLabel, planCode, requestCode, transportPlanStatusLabel, transportRequestStatusLabel } from "@/lib/constants";
 import { pricingUnitLabel, type PricingCatalogItem, type PricingQuote } from "@/lib/pricing-types";
+import { canViewMap } from "@/lib/permissions";
 
 interface RequestHorse {
   horseId: string;
@@ -136,6 +138,88 @@ export function RequestDetail() {
   const [inspectionsError, setInspectionsError] = useState("");
   const [stallConfigurations, setStallConfigurations] = useState<StallConfiguration[] | null>(null);
   const [stallConfigurationError, setStallConfigurationError] = useState("");
+
+  const [locations, setLocations] = useState<MapLocation[]>([]);
+  const [planLegs, setPlanLegs] = useState<MapLeg[]>([]);
+  const [planStops, setPlanStops] = useState<MapPlanStop[]>([]);
+
+  useEffect(() => {
+    void apiGet<MapLocation[]>("/locations").then(setLocations).catch(() => setLocations([]));
+  }, []);
+
+  useEffect(() => {
+    if (!plan?.planId) return;
+    let active = true;
+    void Promise.allSettled([
+      apiGet<MapPlanStop[]>(`/transport-plans/${plan.planId}/stops`),
+      apiGet<MapLeg[]>(`/transport-plans/${plan.planId}/legs`),
+    ]).then(([stopsRes, legsRes]) => {
+      if (!active) return;
+      if (stopsRes.status === "fulfilled") setPlanStops(stopsRes.value || []);
+      if (legsRes.status === "fulfilled") setPlanLegs(legsRes.value || []);
+    });
+    return () => { active = false; };
+  }, [plan?.planId]);
+
+  const customerMapOrigin = useMemo<MapLocation | null>(() => {
+    if (!request?.origin) return null;
+    const loc = locations.find((l) => l.locationId === request.origin.locationId);
+    return {
+      locationId: request.origin.locationId,
+      name: request.origin.name,
+      countryCode: request.origin.countryCode || loc?.countryCode || null,
+      latitude: loc?.latitude ? Number(loc.latitude) : null,
+      longitude: loc?.longitude ? Number(loc.longitude) : null,
+    };
+  }, [request?.origin, locations]);
+
+  const customerMapDestination = useMemo<MapLocation | null>(() => {
+    if (!request?.destination) return null;
+    const loc = locations.find((l) => l.locationId === request.destination.locationId);
+    return {
+      locationId: request.destination.locationId,
+      name: request.destination.name,
+      countryCode: request.destination.countryCode || loc?.countryCode || null,
+      latitude: loc?.latitude ? Number(loc.latitude) : null,
+      longitude: loc?.longitude ? Number(loc.longitude) : null,
+    };
+  }, [request?.destination, locations]);
+
+  const effectiveCustomerOrigin = useMemo<MapLocation | null>(() => {
+    if (customerMapOrigin && customerMapOrigin.latitude != null && customerMapOrigin.longitude != null) {
+      return customerMapOrigin;
+    }
+    if (planStops.length > 0) {
+      const first = planStops[0];
+      const loc = locations.find((l) => l.locationId === first.locationId);
+      return {
+        locationId: first.locationId || "origin",
+        name: first.stopName || loc?.name || request?.origin?.name || "Điểm xuất phát",
+        latitude: first.latitude ?? (loc?.latitude ? Number(loc.latitude) : null),
+        longitude: first.longitude ?? (loc?.longitude ? Number(loc.longitude) : null),
+        countryCode: loc?.countryCode || request?.origin?.countryCode || null,
+      };
+    }
+    return customerMapOrigin;
+  }, [customerMapOrigin, planStops, locations, request?.origin]);
+
+  const effectiveCustomerDestination = useMemo<MapLocation | null>(() => {
+    if (customerMapDestination && customerMapDestination.latitude != null && customerMapDestination.longitude != null) {
+      return customerMapDestination;
+    }
+    if (planStops.length > 1) {
+      const last = planStops[planStops.length - 1];
+      const loc = locations.find((l) => l.locationId === last.locationId);
+      return {
+        locationId: last.locationId || "destination",
+        name: last.stopName || loc?.name || request?.destination?.name || "Điểm đến",
+        latitude: last.latitude ?? (loc?.latitude ? Number(loc.latitude) : null),
+        longitude: last.longitude ?? (loc?.longitude ? Number(loc.longitude) : null),
+        countryCode: loc?.countryCode || request?.destination?.countryCode || null,
+      };
+    }
+    return customerMapDestination;
+  }, [customerMapDestination, planStops, locations, request?.destination]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -389,7 +473,9 @@ export function RequestDetail() {
   const userRole = user?.roleId || "";
   
   const canApprove = userRole === "LOGISTICS_MANAGER" && ["dang tham dinh", "pending"].includes(reqStatus);
-  const canSpecialistApprove = (userRole === "TRANSPORT_SPECIALIST" || userRole === "LOGISTICS_MANAGER") && ["cho chuyen vien kiem tra", "manager approved", "manager_approved"].includes(reqStatus);
+  const canSpecialistApprove = userRole === "TRANSPORT_SPECIALIST" && ["cho chuyen vien kiem tra", "manager approved", "manager_approved"].includes(reqStatus);
+  const isManagerPendingSpecialist = userRole === "LOGISTICS_MANAGER" && ["cho chuyen vien kiem tra", "manager approved", "manager_approved"].includes(reqStatus);
+  const isSpecialistPendingManager = userRole === "TRANSPORT_SPECIALIST" && ["dang tham dinh", "pending"].includes(reqStatus);
   const isCustomer = userRole === "CUSTOMER";
   const listView = (userRole === "LOGISTICS_MANAGER" || userRole === "TRANSPORT_SPECIALIST") ? "approvals" : "requests";
   const totalHorses = request.horses.length;
@@ -651,17 +737,97 @@ export function RequestDetail() {
             </Card>
           )}
 
+          {isManagerPendingSpecialist && (
+            <Card className="border-blue-500/30 bg-blue-500/5">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base text-blue-600 dark:text-blue-400 flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5" />
+                  Tiến độ phê duyệt: Đang chờ Chuyên viên vận tải thẩm định cấp 2
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                <p className="text-muted-foreground">
+                  Yêu cầu đã được phê duyệt cấp 1 (Bởi Quản lý: <strong className="text-foreground">{request.approvedByName || user?.name || "Logistics Manager"}</strong>
+                  {request.approvedAt ? ` vào lúc ${formatDateTime(request.approvedAt)}` : ""}).
+                </p>
+                <div className="rounded-md border border-blue-500/20 bg-blue-500/10 p-3 text-xs text-blue-800 dark:text-blue-300">
+                  <p className="font-semibold">Phân định trách nhiệm hai cấp:</p>
+                  <p className="mt-1">
+                    Theo quy trình hai cấp nghiêm ngặt, Quản lý Logistics không phê duyệt thay hồ sơ pháp lý. Yêu cầu đang nằm trong hàng đợi của <strong>Chuyên viên vận tải (TRANSPORT_SPECIALIST)</strong> để kiểm tra hồ sơ kiểm dịch, vi mạch Microchip và giấy phép xuất nhập cảnh trước khi chuyển giao cho Điều phối viên lập kế hoạch lộ trình.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {isSpecialistPendingManager && (
+            <Card className="border-amber-500/30 bg-amber-500/5">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base text-amber-600 dark:text-amber-400 flex items-center gap-2">
+                  <Clock className="h-5 w-5" />
+                  Tiến độ: Đang chờ Quản lý Logistics phê duyệt cấp 1 & Chốt báo giá
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                <p className="text-muted-foreground">
+                  Yêu cầu mới được tạo từ khách hàng và đang chờ Quản lý Logistics thẩm định cấu hình dịch vụ, chuồng lưu động và chốt bảng giá bước 1.
+                </p>
+                <div className="rounded-md border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+                  <p className="font-semibold">Phân định trách nhiệm hai cấp:</p>
+                  <p className="mt-1">
+                    Chuyên viên vận tải chỉ thẩm định và phê duyệt cấp 2 sau khi Quản lý hoàn tất bước 1. Nút phê duyệt cấp 2 sẽ tự động hiển thị khi đơn đạt trạng thái <strong>Chờ chuyên viên kiểm tra</strong>.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {canSpecialistApprove && (
             <Card className="border-[var(--role-specialist-border)] bg-[var(--role-specialist-bg)]">
-              <CardHeader><CardTitle className="text-base text-[var(--role-specialist)] flex items-center gap-2"><ShieldCheck className="h-5 w-5" /> Thẩm định hồ sơ & Phê duyệt cấp 2 (Chuyên viên vận tải)</CardTitle></CardHeader>
+              <CardHeader>
+                <CardTitle className="text-base text-[var(--role-specialist)] flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5" /> Thẩm định hồ sơ & Phê duyệt cấp 2 (Chuyên viên vận tải)
+                </CardTitle>
+              </CardHeader>
               <CardContent className="space-y-3">
+                <div className="rounded-lg border border-border bg-card/60 p-3 text-xs space-y-1">
+                  <p className="font-semibold text-foreground">Thông tin phê duyệt cấp 1:</p>
+                  <p className="text-muted-foreground">
+                    Người duyệt cấp 1: <strong className="text-foreground">{request.approvedByName || "Quản lý Logistics"}</strong>
+                    {request.approvedAt && <> · Thời gian: <strong className="text-foreground">{formatDateTime(request.approvedAt)}</strong></>}
+                  </p>
+                  <p className="text-muted-foreground">
+                    Báo giá dự kiến đã chốt: <strong className="text-primary">{request.estimatedAmount != null ? (request.currency ? formatMoney(request.estimatedAmount, request.currency) : `${request.estimatedAmount} USD`) : "Đã xác nhận"}</strong>
+                  </p>
+                </div>
                 <p className="text-sm text-muted-foreground">
-                  Yêu cầu đã được Quản lý Logistics chốt báo giá. Chuyên viên kiểm tra hồ sơ kiểm dịch, tính khả thi và bấm phê duyệt để cho phép Điều phối viên lập kế hoạch lộ trình.
+                  Chuyên viên kiểm tra hồ sơ kiểm dịch, vi mạch Microchip và tính khả thi pháp lý. Nhấn <strong>Phê duyệt hoàn tất</strong> để chuyển tiếp sang Bộ phận Điều phối lộ trình (FLEET_COORDINATOR).
                 </p>
-                <div className="space-y-2"><Label>Lý do từ chối (bắt buộc khi từ chối)</Label><Textarea value={approvalNote} onChange={(e) => setApprovalNote(e.target.value)} placeholder="Nhập lý do nếu hồ sơ hoặc tuyến không đạt yêu cầu..." rows={2} /></div>
+                <div className="space-y-2">
+                  <Label>Lý do từ chối (bắt buộc khi từ chối cấp 2)</Label>
+                  <Textarea
+                    value={approvalNote}
+                    onChange={(e) => setApprovalNote(e.target.value)}
+                    placeholder="Nhập lý do cụ thể nếu hồ sơ thú y, kiểm dịch hoặc quy định hải quan không đạt yêu cầu..."
+                    rows={2}
+                  />
+                </div>
                 <div className="flex flex-wrap gap-2 pt-2">
-                  <Button onClick={() => setReviewAction("specialist-approve")} disabled={actionLoading} className="gap-2 bg-[var(--success)] hover:bg-[var(--success)]/90 text-white"><CheckCircle2 className="h-4 w-4" /> Chuyên viên phê duyệt hoàn tất</Button>
-                  <Button onClick={() => setReviewAction("specialist-reject")} disabled={actionLoading || !approvalNote.trim()} variant="outline" className="gap-2 border-[var(--danger)] text-[var(--danger-fg)]"><XCircle className="h-4 w-4" /> Chuyên viên từ chối</Button>
+                  <Button
+                    onClick={() => setReviewAction("specialist-approve")}
+                    disabled={actionLoading}
+                    className="gap-2 bg-[var(--success)] hover:bg-[var(--success)]/90 text-white font-medium"
+                  >
+                    <CheckCircle2 className="h-4 w-4" /> Phê duyệt cấp 2 (Hồ sơ hợp lệ)
+                  </Button>
+                  <Button
+                    onClick={() => setReviewAction("specialist-reject")}
+                    disabled={actionLoading || !approvalNote.trim()}
+                    variant="outline"
+                    className="gap-2 border-[var(--danger)] text-[var(--danger-fg)]"
+                  >
+                    <XCircle className="h-4 w-4" /> Từ chối cấp 2
+                  </Button>
                 </div>
               </CardContent>
             </Card>
@@ -724,7 +890,75 @@ export function RequestDetail() {
         <TabsContent value="timeline">
           {plan ? (
             <div className="space-y-4">
-              <RouteHistoryMap planId={plan.planId} origin={request.origin?.name || "Chưa xác định"} destination={request.destination?.name || "Chưa xác định"} />
+              {/* Thẻ theo dõi hành trình trực tiếp dành cho Khách hàng */}
+              {isCustomer && (
+                <Card className="border-primary/30 bg-gradient-to-r from-primary/5 via-card to-background">
+                  <CardHeader className="pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle className="text-base flex items-center gap-2 text-primary">
+                        <Trophy className="h-5 w-5 text-[#D6A15D]" /> Theo dõi vị trí ngựa (Live Horse Tracking)
+                      </CardTitle>
+                      <Badge className="bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 text-xs">
+                        Cập nhật theo mốc thực địa
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-2 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Ngựa vận chuyển:</span>
+                      <span className="font-semibold text-foreground">
+                        {request.horses.map((h) => h.name).join(", ") || "Ngựa đua"}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Tuyến đường:</span>
+                      <span className="font-medium text-foreground">
+                        {request.origin?.name || "Điểm xuất phát"} ➔ {request.destination?.name || "Điểm đến"}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Phương thức vận chuyển:</span>
+                      <span className="font-medium text-[#D6A15D]">
+                        Đa phương thức (Đường bộ & Hàng không chuyên dụng)
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground pt-1 border-t border-border">
+                      💡 Tài xế và đội ngũ giám mã sẽ xác nhận khi đến từng trạm kiểm dịch, sân bay hoặc trạm dừng nghỉ. Bạn có thể theo dõi tiến độ chi tiết từng mốc bên dưới.
+                    </p>
+                  </CardContent>
+                </Card>
+              )}
+
+              {canViewMap(userRole, user?.staffType) ? (
+                effectiveCustomerOrigin && effectiveCustomerDestination ? (
+                  <SharedJourneyMapView
+                    planId={plan.planId}
+                    planStatus={plan.status}
+                    isTripActive={["ready", "in_progress"].includes(plan.status.toLowerCase())}
+                    canConfirmArrival={false}
+                    initialStops={planStops as any}
+                    initialLegs={planLegs}
+                    origin={effectiveCustomerOrigin}
+                    destination={effectiveCustomerDestination}
+                    candidates={locations}
+                  />
+                ) : (
+                  <Card>
+                    <CardContent className="p-5 text-sm text-muted-foreground flex items-center gap-2">
+                      <Clock className="h-4 w-4 text-primary shrink-0" />
+                      <span>Đang nạp dữ liệu lộ trình bản đồ OpenStreetMap...</span>
+                    </CardContent>
+                  </Card>
+                )
+              ) : (
+                <Card className="border-border bg-muted/20">
+                  <CardContent className="p-4 text-xs text-muted-foreground flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
+                    <span>Theo phân quyền vận hành, giao diện bản đồ địa lý chỉ hiển thị cho Khách hàng, Điều phối viên và Tài xế. Quản lý, Chuyên viên và Giám mã theo dõi hành trình qua Sơ đồ mốc (Timeline) bên dưới.</span>
+                  </CardContent>
+                </Card>
+              )}
+
               <JourneyTimeline planId={plan.planId} />
             </div>
           ) : (

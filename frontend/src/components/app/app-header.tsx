@@ -15,8 +15,11 @@ import {
   notifyNotificationsChanged,
   notificationDestination,
   notificationDate,
+  playNotificationChime,
+  getNotificationTypeMeta,
   type NotificationItem,
 } from "@/lib/notifications";
+import { getSharedStompClient } from "@/lib/stomp-client";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -79,12 +82,59 @@ export function AppHeader() {
         });
       });
     window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, onNotificationsChanged);
+
+    // Kết nối WebSocket STOMP để nhận thông báo thời gian thực
+    const stomp = getSharedStompClient();
+    stomp.connect();
+
+    const notifTopic = `/topic/users/${userId}/notifications`;
+    const notifSub = stomp.subscribe<NotificationItem>(notifTopic, (newNotif) => {
+      // 1. Phát âm thanh cảnh báo (nhẹ nhàng hoặc SOS khẩn cấp)
+      playNotificationChime(newNotif.type === "INCIDENT_SOS");
+
+      // 2. Cập nhật state thông báo ngay lập tức
+      setNotificationState((current) => {
+        if (!current || current.userId !== userId) {
+          return {
+            userId,
+            notifications: [newNotif],
+            unreadCount: 1,
+            error: "",
+          };
+        }
+        if (current.notifications.some((n) => n.notificationId === newNotif.notificationId)) {
+          return current;
+        }
+        return {
+          ...current,
+          notifications: [newNotif, ...current.notifications],
+          unreadCount: current.unreadCount + 1,
+        };
+      });
+
+      // 3. Đồng bộ sự kiện tới các trang giao diện khác (như NotificationsView)
+      notifyNotificationsChanged();
+
+      // 4. Hiển thị Toast thông báo nổi góc màn hình
+      toast({
+        title: newNotif.title,
+        description: newNotif.message ?? undefined,
+        variant: newNotif.type === "INCIDENT_SOS" ? "destructive" : "default",
+      });
+    });
+
+    const unbindReconnect = stomp.onReconnect(() => {
+      void loadNotifications();
+    });
+
     return () => {
       active = false;
       window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, loadNotifications);
       window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, onNotificationsChanged);
+      notifSub.unsubscribe();
+      unbindReconnect();
     };
-  }, [loadNotifications, userId]);
+  }, [loadNotifications, userId, toast]);
 
   const handleLogout = () => {
     localStorage.removeItem("token");
@@ -221,23 +271,31 @@ export function AppHeader() {
               </div>
             ) : (
               <div className="max-h-80 overflow-y-auto">
-                {notifications.slice(0, 5).map((notification) => (
-                  <button
-                    key={notification.notificationId}
-                    type="button"
-                    onClick={() => void handleNotificationClick(notification)}
-                    className={`w-full border-b border-border px-4 py-3 text-left transition-colors hover:bg-muted/70 ${notification.read ? "" : "bg-primary/5"}`}
-                  >
-                    <span className="flex items-start gap-2">
-                      <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.read ? "bg-transparent" : "bg-primary"}`} />
-                      <span className="min-w-0">
-                        <span className="block text-sm font-medium text-foreground">{notification.title}</span>
-                        {notification.message && <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">{notification.message}</span>}
-                        <span className="mt-1 block text-[10px] text-muted-foreground">{notificationDate(notification.createdAt)}</span>
+                {notifications.slice(0, 5).map((notification) => {
+                  const typeMeta = getNotificationTypeMeta(notification.type);
+                  return (
+                    <button
+                      key={notification.notificationId}
+                      type="button"
+                      onClick={() => void handleNotificationClick(notification)}
+                      className={`w-full border-b border-border px-4 py-3 text-left transition-colors hover:bg-muted/70 ${notification.read ? "" : "bg-primary/5"}`}
+                    >
+                      <span className="flex items-start gap-2">
+                        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.read ? "bg-transparent" : typeMeta.dotClass}`} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-medium text-foreground">{notification.title}</span>
+                            <span className={`rounded-sm border px-1 py-0.5 text-[9px] font-semibold leading-none ${typeMeta.badgeClass}`}>
+                              {typeMeta.label}
+                            </span>
+                          </span>
+                          {notification.message && <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">{notification.message}</span>}
+                          <span className="mt-1 block text-[10px] text-muted-foreground">{notificationDate(notification.createdAt)}</span>
+                        </span>
                       </span>
-                    </span>
-                  </button>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
             )}
             <div className="border-t border-border p-2">

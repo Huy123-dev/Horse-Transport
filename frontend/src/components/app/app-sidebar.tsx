@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, Heart, FileText, ShieldAlert,
   Route, Truck, Users, Bell, ClipboardList, PackageCheck,
-  ScrollText, Receipt, Stethoscope, DollarSign, Scale, MessageSquare, type LucideIcon,
+  ScrollText, Receipt, Stethoscope, DollarSign, Scale, MessageSquare, MapPin, type LucideIcon,
 } from "lucide-react";
 
 /** Cấu trúc một mục điều hướng trên Sidebar */
@@ -46,6 +46,7 @@ const NAV_BY_ROLE: Record<string, NavItem[]> = {
     { key: "dashboard", label: "Tổng quan", icon: LayoutDashboard },
     { key: "approvals", label: "Thẩm định yêu cầu", icon: ScrollText },
     { key: "plans", label: "Kế hoạch & điểm dừng", icon: Route },
+    { key: "locations", label: "Địa điểm & Cổng tiếp cận", icon: MapPin },
     { key: "notifications", label: "Thông báo", icon: Bell },
   ],
   // 3. Quản lý Logistics: Phê duyệt đơn hàng cấp 1, giám sát toàn bộ chuyến đi, hóa đơn, nhân sự, danh sách hạn chế và nhật ký kiểm toán
@@ -68,6 +69,7 @@ const NAV_BY_ROLE: Record<string, NavItem[]> = {
     { key: "plans", label: "Lập kế hoạch lộ trình", icon: Route },
     { key: "trips", label: "Chuyến đang vận hành", icon: Truck },
     { key: "fleet", label: "Đội xe & Phương tiện", icon: PackageCheck },
+    { key: "locations", label: "Địa điểm & Cổng tiếp cận", icon: MapPin },
     { key: "notifications", label: "Thông báo", icon: Bell },
   ],
   // 5 & 6. Nhân sự hiện trường (Tài xế và Nhân viên hộ tống/chăm sóc ngựa)
@@ -161,7 +163,12 @@ export function AppSidebar() {
           return (
             <button
               key={item.key}
-              onClick={() => navigate(item.key)}
+              onClick={() => {
+                navigate(item.key);
+                if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                  useAppStore.getState().setSidebarOpen(false);
+                }
+              }}
               className={cn(
                 "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all",
                 active

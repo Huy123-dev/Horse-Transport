@@ -20,6 +20,7 @@ export type ViewKey =
   | "staff"
   | "pricing"
   | "fleet"
+  | "locations"
   | "notifications"
   | "compliance"
   | "invoices"

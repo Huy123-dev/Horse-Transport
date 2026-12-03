@@ -27,4 +27,10 @@ public final class AuthUtil {
                 .map(a -> a.getAuthority().replaceFirst("^ROLE_", ""))
                 .anyMatch(CrewRoles::isCrewRole);
     }
+
+    public static boolean isDriver(Authentication auth) {
+        return auth != null && auth.getAuthorities().stream()
+                .map(a -> a.getAuthority().replaceFirst("^ROLE_", ""))
+                .anyMatch(CrewRoles::canBeDriver);
+    }
 }

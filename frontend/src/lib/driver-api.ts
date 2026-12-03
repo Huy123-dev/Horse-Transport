@@ -31,6 +31,8 @@ export interface DriverRouteStop {
   plannedDepartureTime: string | null;
   actualArrivalTime: string | null;
   actualDepartureTime: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   notes: string | null;
 }
 
@@ -69,9 +71,17 @@ export interface DriverIncident {
 export interface DriverTrackingLog {
   logId: string;
   planId: string;
+  legId?: string | null;
   milestone: string | null;
   latitude: number;
   longitude: number;
+  source?: string | null;
+  accuracyMeters?: number | null;
+  speedMps?: number | null;
+  headingDegrees?: number | null;
+  deviceRecordedAt?: string | null;
+  serverReceivedAt?: string | null;
+  clientEventId?: string | null;
   reportedAt: string;
   reportedBy: string;
   reportedByName: string | null;
@@ -146,9 +156,16 @@ export const createDriverIncident = (payload: {
 
 export const createDriverTrackingLog = (payload: {
   planId: string;
-  milestone: string | null;
+  legId?: string | null;
+  milestone?: string | null;
   latitude: number;
   longitude: number;
+  source?: string;
+  accuracyMeters?: number | null;
+  speedMps?: number | null;
+  headingDegrees?: number | null;
+  deviceRecordedAt?: string | null;
+  clientEventId?: string | null;
 }) => apiPost<DriverTrackingLog>("/tracking", payload);
 
 export const createDriverDelivery = (payload: {

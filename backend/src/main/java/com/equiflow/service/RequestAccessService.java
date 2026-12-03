@@ -25,11 +25,20 @@ public class RequestAccessService {
 
     private final TransportRequestRepository requestRepository;
     private final NotificationRepository notificationRepository;
+    private final NotificationService notificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RequestAccessService(TransportRequestRepository requestRepository,
+                                NotificationRepository notificationRepository,
+                                NotificationService notificationService) {
+        this.requestRepository = requestRepository;
+        this.notificationRepository = notificationRepository;
+        this.notificationService = notificationService;
+    }
 
     public RequestAccessService(TransportRequestRepository requestRepository,
                                 NotificationRepository notificationRepository) {
-        this.requestRepository = requestRepository;
-        this.notificationRepository = notificationRepository;
+        this(requestRepository, notificationRepository, null);
     }
 
     public TransportRequest getOrThrow(UUID requestId) {
@@ -76,14 +85,18 @@ public class RequestAccessService {
     /** type phải nằm trong ràng buộc CHECK của bảng notifications (INSPECTION_UPDATE, PLAN_UPDATE, ...). */
     public void notify(UUID recipientUserId, String type, String title, String message,
                        String relatedEntityType, UUID relatedEntityId) {
-        Notification n = new Notification();
-        n.setRecipientUserId(recipientUserId);
-        n.setType(type);
-        n.setTitle(title);
-        n.setMessage(message);
-        n.setRelatedEntityType(relatedEntityType);
-        n.setRelatedEntityId(relatedEntityId);
-        n.setRead(false);
-        notificationRepository.save(n);
+        if (notificationService != null) {
+            notificationService.sendNotification(recipientUserId, type, title, message, relatedEntityType, relatedEntityId);
+        } else {
+            Notification n = new Notification();
+            n.setRecipientUserId(recipientUserId);
+            n.setType(type);
+            n.setTitle(title);
+            n.setMessage(message);
+            n.setRelatedEntityType(relatedEntityType);
+            n.setRelatedEntityId(relatedEntityId);
+            n.setRead(false);
+            notificationRepository.save(n);
+        }
     }
 }

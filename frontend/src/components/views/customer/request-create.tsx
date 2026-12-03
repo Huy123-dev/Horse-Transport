@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ArrowLeft, Calendar, Heart, Loader2, MapPin, Plus } from "lucide-react";
+import { LocationCombobox, type LocationOption } from "@/components/ui/location-combobox";
 
 interface HorseOption {
   horseId: string;
@@ -22,12 +23,6 @@ interface HorseOption {
   microchipId: string;
   gender: string;
   imageUrl?: string | null;
-}
-
-interface LocationOption {
-  locationId: string;
-  name: string;
-  countryCode: string;
 }
 
 interface PricingCatalogItem {
@@ -188,18 +183,30 @@ export function RequestCreate() {
               <CardHeader><CardTitle className="flex items-center gap-2 text-base"><MapPin className="h-4 w-4" /> Tuyến vận chuyển *</CardTitle></CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="request-origin">Điểm đi</Label>
-                  <select id="request-origin" required value={form.originLocationId} onChange={(event) => setForm({ ...form, originLocationId: event.target.value })} className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-                    <option value="">— Chọn điểm đi —</option>
-                    {locations.map((location) => <option key={location.locationId} value={location.locationId}>{location.name} ({location.countryCode})</option>)}
-                  </select>
+                  <Label htmlFor="request-origin">Điểm đi *</Label>
+                  <LocationCombobox
+                    id="request-origin"
+                    required
+                    locations={locations}
+                    value={form.originLocationId}
+                    onChange={(id) => setForm({ ...form, originLocationId: id })}
+                    placeholder="— Tìm hoặc chọn điểm đi —"
+                    disabled={submitting}
+                    excludeLocationId={form.destinationLocationId}
+                  />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="request-destination">Điểm đến</Label>
-                  <select id="request-destination" required value={form.destinationLocationId} onChange={(event) => setForm({ ...form, destinationLocationId: event.target.value })} className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-                    <option value="">— Chọn điểm đến —</option>
-                    {locations.map((location) => <option key={location.locationId} value={location.locationId}>{location.name} ({location.countryCode})</option>)}
-                  </select>
+                  <Label htmlFor="request-destination">Điểm đến *</Label>
+                  <LocationCombobox
+                    id="request-destination"
+                    required
+                    locations={locations}
+                    value={form.destinationLocationId}
+                    onChange={(id) => setForm({ ...form, destinationLocationId: id })}
+                    placeholder="— Tìm hoặc chọn điểm đến —"
+                    disabled={submitting}
+                    excludeLocationId={form.originLocationId}
+                  />
                 </div>
               </CardContent>
             </Card>

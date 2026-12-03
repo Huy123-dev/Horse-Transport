@@ -48,4 +48,8 @@ public class RouteStop {
 
     @Column(name = "notes")
     private String notes;
+
+    /** Liên kết chặng vận chuyển đa phương thức (Phase 3 Multimodal) - có thể để trống với các điểm dừng cũ */
+    @Column(name = "leg_id")
+    private UUID legId;
 }

@@ -3,6 +3,7 @@ package com.equiflow.service;
 import com.equiflow.dto.TransportRequestResponse;
 import com.equiflow.entity.Location;
 import com.equiflow.entity.TransportRequest;
+import com.equiflow.entity.User;
 import com.equiflow.exception.ApiException;
 import com.equiflow.repository.HorseRepository;
 import com.equiflow.repository.LocationRepository;
@@ -56,6 +57,10 @@ class TransportRequestServiceTest {
     void approveWithEstimatedAmountSucceedsDirectly() {
         UUID requestId = UUID.randomUUID();
         UUID managerId = UUID.randomUUID();
+        User manager = new User();
+        manager.setUserId(managerId);
+        manager.setRoleId("LOGISTICS_MANAGER");
+        when(userRepository.findById(managerId)).thenReturn(Optional.of(manager));
         UUID customerId = UUID.randomUUID();
         UUID originId = UUID.randomUUID();
         UUID destId = UUID.randomUUID();
@@ -94,6 +99,10 @@ class TransportRequestServiceTest {
         UUID requestId = UUID.randomUUID();
         UUID customerId = UUID.randomUUID();
         UUID specialistId = UUID.randomUUID();
+        User specialist = new User();
+        specialist.setUserId(specialistId);
+        specialist.setRoleId("TRANSPORT_SPECIALIST");
+        when(userRepository.findById(specialistId)).thenReturn(Optional.of(specialist));
         UUID originId = UUID.randomUUID();
         UUID destId = UUID.randomUUID();
 
@@ -129,6 +138,10 @@ class TransportRequestServiceTest {
         UUID requestId = UUID.randomUUID();
         UUID customerId = UUID.randomUUID();
         UUID specialistId = UUID.randomUUID();
+        User specialist = new User();
+        specialist.setUserId(specialistId);
+        specialist.setRoleId("TRANSPORT_SPECIALIST");
+        when(userRepository.findById(specialistId)).thenReturn(Optional.of(specialist));
         UUID originId = UUID.randomUUID();
         UUID destId = UUID.randomUUID();
 
@@ -162,6 +175,10 @@ class TransportRequestServiceTest {
     void approveFailsWhenRequestAlreadyApproved() {
         UUID requestId = UUID.randomUUID();
         UUID managerId = UUID.randomUUID();
+        User manager = new User();
+        manager.setUserId(managerId);
+        manager.setRoleId("LOGISTICS_MANAGER");
+        when(userRepository.findById(managerId)).thenReturn(Optional.of(manager));
 
         TransportRequest tr = new TransportRequest();
         tr.setRequestId(requestId);
@@ -178,6 +195,10 @@ class TransportRequestServiceTest {
     void approveWithoutFingerprintFailsWhenRequestHasPricingSelection() {
         UUID requestId = UUID.randomUUID();
         UUID managerId = UUID.randomUUID();
+        User manager = new User();
+        manager.setUserId(managerId);
+        manager.setRoleId("LOGISTICS_MANAGER");
+        when(userRepository.findById(managerId)).thenReturn(Optional.of(manager));
 
         when(pricingService.hasPricingSelection(requestId)).thenReturn(true);
 

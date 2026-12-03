@@ -147,6 +147,8 @@ public class DeliveryService {
 
         notifyCustomer(plan, "Chuyến vận chuyển đã hoàn tất",
                 "Chuyến vận chuyển của bạn đã hoàn tất và được nghiệm thu.");
+        notifyManagersAndCoordinator(plan, "Chuyến vận chuyển hoàn thành",
+                "Kế hoạch #" + plan.getPlanId().toString().substring(0, 8) + " đã hoàn tất bàn giao và nghiệm thu thành công.");
         return planService.findById(planId, currentUserId, false);
     }
 
@@ -175,6 +177,15 @@ public class DeliveryService {
     private void notifyCustomer(TransportPlan plan, String title, String message) {
         UUID customerId = access.getOrThrow(plan.getRequestId()).getCustomerId();
         access.notify(customerId, "PLAN_UPDATE", title, message, "transport_plans", plan.getPlanId());
+    }
+
+    private void notifyManagersAndCoordinator(TransportPlan plan, String title, String message) {
+        userRepository.findByRoleId("LOGISTICS_MANAGER").forEach(m -> {
+            access.notify(m.getUserId(), "PLAN_UPDATE", title, message, "transport_plans", plan.getPlanId());
+        });
+        if (plan.getCoordinatorId() != null) {
+            access.notify(plan.getCoordinatorId(), "PLAN_UPDATE", title, message, "transport_plans", plan.getPlanId());
+        }
     }
 
     private DeliveryDto.Response toResponse(Delivery d) {

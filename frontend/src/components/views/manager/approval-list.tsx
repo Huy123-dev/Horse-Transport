@@ -73,16 +73,16 @@ export function ApprovalList() {
       />
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-3 max-w-lg">
-          <TabsTrigger value="pending_manager" className="gap-2">
-            <Clock className="h-4 w-4" />
+        <TabsList className="flex flex-wrap w-full max-w-2xl h-auto p-1 gap-1 sm:grid sm:grid-cols-3">
+          <TabsTrigger value="pending_manager" className="gap-2 text-xs sm:text-sm">
+            <Clock className="h-4 w-4 shrink-0" />
             <span>Quản lý cấp 1 ({countManager})</span>
           </TabsTrigger>
-          <TabsTrigger value="pending_specialist" className="gap-2">
-            <ShieldCheck className="h-4 w-4" />
+          <TabsTrigger value="pending_specialist" className="gap-2 text-xs sm:text-sm">
+            <ShieldCheck className="h-4 w-4 shrink-0" />
             <span>Chuyên viên cấp 2 ({countSpecialist})</span>
           </TabsTrigger>
-          <TabsTrigger value="all">Tất cả ({requests.length})</TabsTrigger>
+          <TabsTrigger value="all" className="text-xs sm:text-sm">Tất cả ({requests.length})</TabsTrigger>
         </TabsList>
       </Tabs>
 

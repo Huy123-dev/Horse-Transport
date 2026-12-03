@@ -79,7 +79,7 @@ export function RouteHistoryMap({ planId, origin, destination }: RouteHistoryMap
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <p className="text-xs text-muted-foreground">Sơ đồ tọa độ GPS theo tỷ lệ tương đối, không phải bản đồ đường đi.</p>
+        <p className="text-xs text-muted-foreground">Sơ đồ tọa độ GPS theo tỷ lệ tương đối (SVG diagram), không phải bản đồ địa lý GIS.</p>
         {loading ? <LoadingState /> : (
           <>
             {trackingError && <p role="alert" className="text-sm text-destructive">{trackingError}</p>}

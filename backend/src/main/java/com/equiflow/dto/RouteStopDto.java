@@ -23,7 +23,7 @@ public final class RouteStopDto {
             UUID locationId,
             @Min(value = 1, message = "Thứ tự điểm dừng phải từ 1") Integer sequenceNo,
             @Size(max = 150, message = "Tên điểm dừng tối đa 150 ký tự") String stopName,
-            @NotBlank(message = "Vui lòng nhập loại điểm dừng") String stopType,
+            @Size(max = 50, message = "Loại điểm dừng tối đa 50 ký tự") String stopType,
             LocalDateTime plannedArrivalTime,
             LocalDateTime plannedDepartureTime,
             OffsetDateTime actualArrivalTime,
